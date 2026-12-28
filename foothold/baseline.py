@@ -1,0 +1,162 @@
+"""The plain CVE list: for each known service, every flaw NVD ties to it.
+
+This is deliberately the naive tool: it scopes by product and version and
+sorts by CVSS, and that is all. No sense of what gets you in, no weeding of
+flaws that don't apply. It exists to be the yardstick the real ranking has
+to beat on day two.
+
+The CVE lookup is a swappable seam (:data:`CveSource`): here it calls NVD
+live (cached on disk), on day two the same seam reads a local corpus. Tests
+pass a fake source, so they need no network.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Callable
+
+from .identify import Identity
+
+NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+
+@dataclass
+class Cve:
+    id: str
+    score: float | None       # CVSS base score, None if NVD has none
+    severity: str             # LOW/MEDIUM/HIGH/CRITICAL, "" if none
+    description: str
+
+
+# (vendor, product, version) -> list of CVEs. version may be "".
+CveSource = Callable[[str, str, str], list[Cve]]
+
+
+def _query_version(version: str) -> str:
+    """Trim a banner version to the number NVD indexes.
+
+    '3.0.20-Debian' -> '3.0.20', '4.7p1' -> '4.7p1'. Not clever filtering,
+    just making the lookup land at all.
+    """
+    if not version:
+        return "*"
+    head = version.split()[0].split("-")[0]
+    return head or "*"
+
+
+def _parse_nvd(payload: dict) -> list[Cve]:
+    out: list[Cve] = []
+    for item in payload.get("vulnerabilities", []):
+        cve = item.get("cve", {})
+        cid = cve.get("id", "?")
+        desc = ""
+        for d in cve.get("descriptions", []):
+            if d.get("lang") == "en":
+                desc = d.get("value", "")
+                break
+        score, severity = None, ""
+        metrics = cve.get("metrics", {})
+        for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+            if metrics.get(key):
+                data = metrics[key][0]["cvssData"]
+                score = data.get("baseScore")
+                severity = data.get("baseSeverity") or metrics[key][0].get("baseSeverity", "")
+                break
+        out.append(Cve(id=cid, score=score, severity=severity, description=desc))
+    return out
+
+
+def nvd_source(cache_dir: str = "data/feeds/nvd_cache",
+               pace_seconds: float = 6.0, timeout: int = 30) -> CveSource:
+    """A CveSource that queries NVD live and caches each answer on disk.
+
+    Without an API key NVD allows 5 requests per 30 seconds, so calls are
+    paced ~6s apart. Cached lookups don't count and return at once.
+    """
+    os.makedirs(cache_dir, exist_ok=True)
+    last = {"t": 0.0}
+
+    def source(vendor: str, product: str, version: str) -> list[Cve]:
+        qver = _query_version(version)
+        safe = re.sub(r"[^A-Za-z0-9._*-]", "_", f"{vendor}_{product}_{qver}")
+        cache = os.path.join(cache_dir, safe + ".json")
+        if os.path.exists(cache):
+            with open(cache, encoding="utf-8") as fh:
+                return _parse_nvd(json.load(fh))
+
+        cpe = f"cpe:2.3:a:{vendor}:{product}"
+        if qver != "*":
+            cpe += f":{qver}"
+        url = NVD_API + "?" + urllib.parse.urlencode({"virtualMatchString": cpe})
+
+        wait = pace_seconds - (time.monotonic() - last["t"])
+        if wait > 0:
+            time.sleep(wait)
+        req = urllib.request.Request(url, headers={"User-Agent": "foothold"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.load(resp)
+        last["t"] = time.monotonic()
+
+        with open(cache, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        return _parse_nvd(payload)
+
+    return source
+
+
+def _score_key(c: Cve) -> float:
+    return c.score if c.score is not None else -1.0
+
+
+def baseline(identities: list[Identity], source: CveSource) -> dict[int, list[Cve]]:
+    """Every CVE for every known service, sorted by CVSS (highest first).
+
+    Unknown services are skipped: with no vendor/product there is nothing to
+    look up.
+    """
+    result: dict[int, list[Cve]] = {}
+    for ident in identities:
+        if not ident.known:
+            continue
+        cves = source(ident.vendor, ident.cpe_product, ident.version)
+        cves.sort(key=_score_key, reverse=True)
+        result[ident.service.port] = cves
+    return result
+
+
+def _main(argv: list[str]) -> int:
+    import sys
+    from .nmap_parse import parse_file
+    from .identify import identify_all
+
+    if len(argv) != 2:
+        print("usage: python -m foothold.baseline <scan.nmap>", file=sys.stderr)
+        return 2
+    idents = identify_all(parse_file(argv[1]))
+    by_port = {i.service.port: i for i in idents}
+    try:
+        found = baseline(idents, nvd_source())
+    except Exception as exc:  # network/NVD trouble: say so plainly
+        print(f"could not reach NVD: {exc}", file=sys.stderr)
+        return 1
+
+    for port, cves in found.items():
+        ident = by_port[port]
+        ver = f" {ident.version}" if ident.version else ""
+        print(f"\n{port}/tcp  {ident.product}{ver}  -  {len(cves)} known CVEs")
+        for c in cves[:5]:
+            score = c.score if c.score is not None else "?"
+            print(f"    {c.id}  CVSS {score}  {c.severity}")
+        if len(cves) > 5:
+            print(f"    ... and {len(cves) - 5} more")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(_main(__import__("sys").argv))

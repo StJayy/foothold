@@ -1,0 +1,78 @@
+"""Tests for the plain CVE list. Run with:  python -m unittest -v
+
+A fake CveSource stands in for NVD, so these are fast and need no network.
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from foothold.nmap_parse import parse_file  # noqa: E402
+from foothold.identify import identify_all  # noqa: E402
+from foothold.baseline import baseline, Cve, _query_version  # noqa: E402
+
+FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap")
+
+
+def fake_source(table):
+    """Build a CveSource that answers from a dict keyed by (vendor, product)."""
+    def source(vendor, product, version):
+        return list(table.get((vendor, product), []))
+    return source
+
+
+class TestQueryVersion(unittest.TestCase):
+    def test_strips_distro_suffix(self):
+        self.assertEqual(_query_version("3.0.20-Debian"), "3.0.20")
+
+    def test_keeps_letter_suffix(self):
+        self.assertEqual(_query_version("4.7p1"), "4.7p1")
+
+    def test_empty_becomes_wildcard(self):
+        self.assertEqual(_query_version(""), "*")
+
+
+class TestBaseline(unittest.TestCase):
+    def setUp(self):
+        self.idents = identify_all(parse_file(FIXTURE))
+
+    def test_lists_cves_for_known_services(self):
+        table = {
+            ("vsftpd_project", "vsftpd"): [
+                Cve("CVE-2011-2523", 10.0, "CRITICAL", "backdoor"),
+                Cve("CVE-2021-3618", 7.4, "HIGH", "alpaca"),
+            ],
+            ("samba", "samba"): [Cve("CVE-2007-2447", 6.0, "MEDIUM", "usermap")],
+        }
+        found = baseline(self.idents, fake_source(table))
+        self.assertEqual(len(found[21]), 2)      # vsftpd
+        self.assertEqual(len(found[445]), 1)     # Samba
+
+    def test_sorted_by_cvss_desc(self):
+        table = {("vsftpd_project", "vsftpd"): [
+            Cve("CVE-A", 7.4, "HIGH", ""),
+            Cve("CVE-B", 10.0, "CRITICAL", ""),
+            Cve("CVE-C", None, "", ""),
+        ]}
+        found = baseline(self.idents, fake_source(table))
+        ids = [c.id for c in found[21]]
+        self.assertEqual(ids, ["CVE-B", "CVE-A", "CVE-C"])
+
+    def test_unknown_services_skipped(self):
+        # 3306 is closed/mysql (unknown) and must not appear.
+        found = baseline(self.idents, fake_source({}))
+        self.assertNotIn(3306, found)
+        # Known services appear even with an empty CVE list.
+        self.assertIn(21, found)
+
+    def test_naive_list_is_long_and_undifferentiated(self):
+        # The whole point: it hands back everything, high and low together.
+        many = [Cve(f"CVE-X-{i}", float(i % 11), "", "") for i in range(90)]
+        found = baseline(self.idents, fake_source({("samba", "samba"): many}))
+        self.assertEqual(len(found[445]), 90)
+
+
+if __name__ == "__main__":
+    unittest.main()
