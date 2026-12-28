@@ -1,0 +1,83 @@
+"""Tests for real-program detection. Run with:  python -m unittest -v"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from foothold.nmap_parse import parse_scan, parse_file  # noqa: E402
+from foothold.identify import identify, identify_all  # noqa: E402
+
+FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap")
+
+
+def _ident(port_line):
+    services = parse_scan(port_line)
+    assert len(services) == 1
+    return identify(services[0])
+
+
+class TestRealProgram(unittest.TestCase):
+    def test_prtg_behind_indy_httpd(self):
+        # The headline case: nmap says "Indy httpd", the real program is PRTG.
+        i = _ident("80/tcp open http Indy httpd 18.1.37.13946 "
+                   "(Paessler PRTG bandwidth monitor)")
+        self.assertEqual(i.product, "PRTG Network Monitor")
+        self.assertEqual(i.vendor, "paessler")
+        self.assertEqual(i.cpe_product, "prtg_network_monitor")
+        self.assertEqual(i.version, "18.1.37.13946")
+        self.assertEqual(i.source, "parentheses")
+        self.assertIn("Indy httpd", i.note)
+        self.assertTrue(i.known)
+
+    def test_plain_banner_has_no_misleading_note(self):
+        i = _ident("21/tcp open ftp vsftpd 2.3.4")
+        self.assertEqual(i.product, "vsftpd")
+        self.assertEqual(i.vendor, "vsftpd_project")
+        self.assertEqual(i.source, "banner")
+        self.assertEqual(i.note, "")
+
+    def test_samba(self):
+        i = _ident("445/tcp open netbios-ssn Samba smbd 3.0.20-Debian "
+                   "(workgroup: WORKGROUP)")
+        self.assertEqual(i.product, "Samba")
+        self.assertEqual(i.vendor, "samba")
+        self.assertEqual(i.cpe_product, "samba")
+
+    def test_tomcat_without_version(self):
+        i = _ident("8080/tcp open http Apache Tomcat")
+        self.assertEqual(i.product, "Apache Tomcat")
+        self.assertEqual(i.vendor, "apache")
+        self.assertEqual(i.cpe_product, "tomcat")
+        self.assertEqual(i.version, "")
+        self.assertTrue(i.known)
+
+    def test_apache_httpd_is_not_tomcat(self):
+        i = _ident("80/tcp open http Apache httpd 2.4.41 ((Ubuntu))")
+        self.assertEqual(i.cpe_product, "http_server")
+
+    def test_unknown_program_is_not_pinned(self):
+        # Must NOT be promoted to some look-alike: this was a false positive
+        # in the throwaway trial.
+        i = _ident("21/tcp open ftp Microsoft ftpd")
+        self.assertFalse(i.known)
+        self.assertEqual(i.vendor, "")
+        self.assertEqual(i.product, "Microsoft ftpd")
+
+
+class TestOnFixture(unittest.TestCase):
+    def setUp(self):
+        self.idents = {i.service.port: i for i in identify_all(parse_file(FIXTURE))}
+
+    def test_every_service_has_identity(self):
+        self.assertEqual(len(self.idents), 7)
+
+    def test_known_vs_unknown(self):
+        self.assertTrue(self.idents[21].known)    # vsftpd
+        self.assertTrue(self.idents[445].known)   # Samba
+        self.assertTrue(self.idents[8080].known)  # Tomcat
+
+
+if __name__ == "__main__":
+    unittest.main()
