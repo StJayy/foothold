@@ -1,0 +1,18 @@
+# Nmap 7.93 scan initiated as: nmap -sC -sV -oA sample 10.0.0.5
+Nmap scan report for 10.0.0.5
+Host is up (0.030s latency).
+Not shown: 995 closed tcp ports (reset)
+PORT     STATE SERVICE     VERSION
+21/tcp   open  ftp         vsftpd 2.3.4
+22/tcp   open  ssh         OpenSSH 4.7p1 Debian 8ubuntu1 (protocol 2.0)
+80/tcp   open  http        Indy httpd 18.1.37.13946 (Paessler PRTG bandwidth monitor)
+139/tcp  open  netbios-ssn Samba smbd 3.X - 4.X (workgroup: WORKGROUP)
+445/tcp  open  netbios-ssn Samba smbd 3.0.20-Debian (workgroup: WORKGROUP)
+8080/tcp open  http        Apache Tomcat
+3306/tcp closed mysql
+| ssh-hostkey:
+|   2048 56:56:24:0f:21 (RSA)
+|_  nonsense indented script line that must be ignored
+Service Info: OSs: Unix, Linux; CPE: cpe:/o:linux:linux_kernel
+
+# Nmap done -- 1 IP address (1 host up) scanned in 12.00 seconds

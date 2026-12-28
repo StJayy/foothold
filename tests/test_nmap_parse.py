@@ -1,0 +1,89 @@
+"""Tests for the nmap scan reader. Run with:  python -m unittest -v"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from foothold.nmap_parse import parse_scan, parse_file  # noqa: E402
+
+FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap")
+
+
+class TestSplitBanner(unittest.TestCase):
+    def _one(self, line):
+        # Wrap a bare banner in a minimal port line and parse it back.
+        services = parse_scan(f"1/tcp open svc {line}")
+        self.assertEqual(len(services), 1)
+        return services[0]
+
+    def test_product_and_version(self):
+        s = self._one("vsftpd 2.3.4")
+        self.assertEqual(s.product, "vsftpd")
+        self.assertEqual(s.version, "2.3.4")
+        self.assertEqual(s.extrainfo, "")
+
+    def test_no_version(self):
+        s = self._one("Apache Tomcat")
+        self.assertEqual(s.product, "Apache Tomcat")
+        self.assertEqual(s.version, "")
+
+    def test_version_with_letters(self):
+        s = self._one("OpenSSH 4.7p1 Debian 8ubuntu1 (protocol 2.0)")
+        self.assertEqual(s.product, "OpenSSH")
+        self.assertEqual(s.version, "4.7p1")
+        self.assertEqual(s.extrainfo, "Debian 8ubuntu1 (protocol 2.0)")
+
+    def test_parentheses_kept_in_extrainfo(self):
+        # The real program (PRTG) lives in the parentheses; a later step
+        # reads it, so the reader must keep it verbatim.
+        s = self._one("Indy httpd 18.1.37.13946 (Paessler PRTG bandwidth monitor)")
+        self.assertEqual(s.product, "Indy httpd")
+        self.assertEqual(s.version, "18.1.37.13946")
+        self.assertIn("PRTG", s.extrainfo)
+
+    def test_version_range(self):
+        s = self._one("Samba smbd 3.X - 4.X (workgroup: WORKGROUP)")
+        self.assertEqual(s.product, "Samba smbd")
+        self.assertEqual(s.version, "3.X")
+
+    def test_raw_banner_always_kept(self):
+        s = self._one("Samba smbd 3.0.20-Debian (workgroup: WORKGROUP)")
+        self.assertEqual(s.banner, "Samba smbd 3.0.20-Debian (workgroup: WORKGROUP)")
+
+
+class TestParseScan(unittest.TestCase):
+    def setUp(self):
+        self.services = parse_file(FIXTURE)
+        self.by_port = {s.port: s for s in self.services}
+
+    def test_all_port_lines_parsed(self):
+        # Six open + one closed = seven port rows; prose and script lines out.
+        self.assertEqual(len(self.services), 7)
+
+    def test_script_and_header_lines_ignored(self):
+        self.assertNotIn(0, self.by_port)
+        for s in self.services:
+            self.assertNotEqual(s.service, "SERVICE")  # header row not parsed
+
+    def test_fields_of_a_known_port(self):
+        s = self.by_port[445]
+        self.assertEqual(s.proto, "tcp")
+        self.assertEqual(s.state, "open")
+        self.assertEqual(s.service, "netbios-ssn")
+        self.assertEqual(s.product, "Samba smbd")
+        self.assertEqual(s.version, "3.0.20-Debian")
+
+    def test_closed_port_state_recorded(self):
+        self.assertEqual(self.by_port[3306].state, "closed")
+
+    def test_port_is_int(self):
+        self.assertIsInstance(self.by_port[80].port, int)
+
+    def test_empty_input(self):
+        self.assertEqual(parse_scan(""), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

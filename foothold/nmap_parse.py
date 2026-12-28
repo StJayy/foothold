@@ -1,0 +1,112 @@
+"""Read an nmap service scan into structured services.
+
+Works on nmap's normal output (``-oN`` / the ``.nmap`` file), which is what
+most people keep. Each open port becomes one :class:`Service`. The raw
+version banner is always kept untouched, so later steps can re-read it (for
+example the product in parentheses, handled in the next step).
+
+This module does no lookups and makes no network calls.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import dataclass, field, asdict
+
+# e.g. "21/tcp  open  ftp         vsftpd 2.3.4"
+#      "8080/tcp open  http    Apache Tomcat"      (no version banner)
+_PORT_LINE = re.compile(
+    r"^(?P<port>\d{1,5})/(?P<proto>tcp|udp)\s+"
+    r"(?P<state>\S+)\s+"
+    r"(?P<service>\S+)"
+    r"(?:\s+(?P<banner>.*\S))?\s*$"
+)
+
+# A version token starts with a digit: "2.3.4", "4.7p1", "18.1.37.13946",
+# "3.X". A product name ("Samba", "OpenSSH") never does.
+_VERSION_TOKEN = re.compile(r"^\d[\w.\-]*$")
+
+
+@dataclass
+class Service:
+    """One open port from the scan."""
+
+    port: int
+    proto: str
+    state: str
+    service: str            # nmap's own service label (ftp, http, ...)
+    banner: str = ""        # raw version column, kept verbatim
+    product: str = ""       # best-effort product name from the banner
+    version: str = ""       # best-effort version string from the banner
+    extrainfo: str = ""     # whatever trails the version (incl. parentheses)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _split_banner(banner: str) -> tuple[str, str, str]:
+    """Split a version banner into (product, version, extrainfo).
+
+    Conservative on purpose: the version is the first digit-led token that
+    follows at least one word. Anything before it is the product, anything
+    after it is extra info and is kept as-is.
+    """
+    banner = banner.strip()
+    if not banner:
+        return "", "", ""
+    tokens = banner.split()
+    for i in range(1, len(tokens)):
+        if _VERSION_TOKEN.match(tokens[i]):
+            product = " ".join(tokens[:i])
+            version = tokens[i]
+            extrainfo = " ".join(tokens[i + 1:])
+            return product, version, extrainfo
+    # No version found: the whole banner is the product name.
+    return banner, "", ""
+
+
+def parse_scan(text: str) -> list[Service]:
+    """Parse the text of an nmap normal-output scan into services."""
+    services: list[Service] = []
+    for line in text.splitlines():
+        # Script output is indented with "|"; the table header and other
+        # prose never match the port pattern, so they fall away here.
+        m = _PORT_LINE.match(line.rstrip())
+        if not m:
+            continue
+        banner = (m.group("banner") or "").strip()
+        product, version, extrainfo = _split_banner(banner)
+        services.append(
+            Service(
+                port=int(m.group("port")),
+                proto=m.group("proto"),
+                state=m.group("state"),
+                service=m.group("service"),
+                banner=banner,
+                product=product,
+                version=version,
+                extrainfo=extrainfo,
+            )
+        )
+    return services
+
+
+def parse_file(path: str) -> list[Service]:
+    """Parse an nmap normal-output file into services."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return parse_scan(fh.read())
+
+
+def _main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print("usage: python -m foothold.nmap_parse <scan.nmap>", file=sys.stderr)
+        return 2
+    for s in parse_file(argv[1]):
+        ver = f" {s.version}" if s.version else ""
+        print(f"{s.port}/{s.proto:<3} {s.state:<12} {s.product}{ver}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(_main(sys.argv))
