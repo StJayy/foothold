@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from foothold.nmap_parse import parse_file, parse_scan  # noqa: E402
 from foothold.identify import identify_all  # noqa: E402
-from foothold.baseline import baseline, Cve, _query_version  # noqa: E402
+from foothold.baseline import baseline, Cve, _paginate  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap")
 
@@ -23,15 +23,36 @@ def fake_source(table):
     return source
 
 
-class TestQueryVersion(unittest.TestCase):
-    def test_strips_distro_suffix(self):
-        self.assertEqual(_query_version("3.0.20-Debian"), "3.0.20")
+class TestPaginate(unittest.TestCase):
+    """NVD returns results in pages; _paginate walks startIndex to the end."""
 
-    def test_keeps_letter_suffix(self):
-        self.assertEqual(_query_version("4.7p1"), "4.7p1")
+    def test_collects_every_page_in_order(self):
+        pages = {
+            0: {"totalResults": 3, "resultsPerPage": 2,
+                "vulnerabilities": [{"cve": {"id": "A"}}, {"cve": {"id": "B"}}]},
+            2: {"totalResults": 3, "resultsPerPage": 2,
+                "vulnerabilities": [{"cve": {"id": "C"}}]},
+        }
+        seen = []
 
-    def test_empty_becomes_wildcard(self):
-        self.assertEqual(_query_version(""), "*")
+        def fetch(start):
+            seen.append(start)
+            return pages[start]
+
+        vulns = _paginate(fetch)
+        self.assertEqual(seen, [0, 2])  # asked for both pages, no more
+        self.assertEqual([v["cve"]["id"] for v in vulns], ["A", "B", "C"])
+
+    def test_single_page(self):
+        def fetch(start):
+            return {"totalResults": 1, "resultsPerPage": 2000,
+                    "vulnerabilities": [{"cve": {"id": "A"}}]}
+        self.assertEqual(len(_paginate(fetch)), 1)
+
+    def test_no_results(self):
+        def fetch(start):
+            return {"totalResults": 0, "resultsPerPage": 0, "vulnerabilities": []}
+        self.assertEqual(_paginate(fetch), [])
 
 
 class TestBaseline(unittest.TestCase):

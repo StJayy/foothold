@@ -41,16 +41,25 @@ class Cve:
 CveSource = Callable[[str, str, str], list[Cve]]
 
 
-def _query_version(version: str) -> str:
-    """Trim a banner version to the number NVD indexes.
+def _paginate(fetch: Callable[[int], dict]) -> list[dict]:
+    """Collect vulnerabilities across NVD's pages.
 
-    '3.0.20-Debian' -> '3.0.20', '4.7p1' -> '4.7p1'. Not clever filtering,
-    just making the lookup land at all.
+    ``fetch(start_index)`` returns one page of an NVD 2.0 response. NVD caps a
+    page (2000 results) and reports ``totalResults``, so we walk ``startIndex``
+    until every result has been seen.
     """
-    if not version:
-        return "*"
-    head = version.split()[0].split("-")[0]
-    return head or "*"
+    vulns: list[dict] = []
+    start = 0
+    while True:
+        payload = fetch(start)
+        page = payload.get("vulnerabilities", [])
+        vulns.extend(page)
+        total = payload.get("totalResults", len(vulns))
+        per = payload.get("resultsPerPage", len(page)) or len(page)
+        start += per
+        if not page or start >= total:
+            break
+    return vulns
 
 
 def _parse_nvd(payload: dict, vendor: str, product: str) -> list[Cve]:
@@ -88,29 +97,34 @@ def nvd_source(cache_dir: str = "data/feeds/nvd_cache",
     last = {"t": 0.0}
 
     def source(vendor: str, product: str, version: str) -> list[Cve]:
-        qver = _query_version(version)
-        safe = re.sub(r"[^A-Za-z0-9._*-]", "_", f"{vendor}_{product}_{qver}")
+        # Query by product, never by version: NVD indexes many flaws by a
+        # version range, and pinning the version in the query misses those.
+        # We fetch everything for the product and let screen() do the version
+        # check (the `version` argument is unused here on purpose).
+        safe = re.sub(r"[^A-Za-z0-9._*-]", "_", f"{vendor}_{product}")
         cache = os.path.join(cache_dir, safe + ".json")
         if os.path.exists(cache):
             with open(cache, encoding="utf-8") as fh:
                 return _parse_nvd(json.load(fh), vendor, product)
 
         cpe = f"cpe:2.3:a:{vendor}:{product}"
-        if qver != "*":
-            cpe += f":{qver}"
-        url = NVD_API + "?" + urllib.parse.urlencode({"virtualMatchString": cpe})
 
-        wait = pace_seconds - (time.monotonic() - last["t"])
-        if wait > 0:
-            time.sleep(wait)
-        req = urllib.request.Request(url, headers={"User-Agent": "foothold"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            payload = json.load(resp)
-        last["t"] = time.monotonic()
+        def fetch(start_index: int) -> dict:
+            params = {"virtualMatchString": cpe, "startIndex": start_index}
+            url = NVD_API + "?" + urllib.parse.urlencode(params)
+            wait = pace_seconds - (time.monotonic() - last["t"])
+            if wait > 0:
+                time.sleep(wait)
+            req = urllib.request.Request(url, headers={"User-Agent": "foothold"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.load(resp)
+            last["t"] = time.monotonic()
+            return payload
 
+        merged = {"vulnerabilities": _paginate(fetch)}
         with open(cache, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh)
-        return _parse_nvd(payload, vendor, product)
+            json.dump(merged, fh)
+        return _parse_nvd(merged, vendor, product)
 
     return source
 
