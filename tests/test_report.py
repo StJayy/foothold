@@ -8,7 +8,7 @@ from foothold.match import Applicability
 from foothold.rank import RankedFinding
 from foothold.screen import Finding
 from foothold.report import (
-    Verdict, verdict, use_color, _paint, render, legend,
+    Verdict, verdict, use_color, _paint, render, legend, start_here,
 )
 
 
@@ -194,6 +194,43 @@ class TestRender(unittest.TestCase):
         out = render({key: []}, {key: ident}, color=False)
         self.assertIn("25/tcp", out)
         self.assertIn("no known flaw for this version", out)
+
+    def _scan(self, *ports):
+        """ranked + idents for (host, port, product, findings) tuples."""
+        ranked, idents = {}, {}
+        for host, port, product, rfs in ports:
+            _, ident = self._ident(port, product, known=True)
+            ranked[(host, "tcp", port)] = rfs
+            idents[(host, "tcp", port)] = ident
+        return ranked, idents
+
+    def test_start_here_names_the_best_flaw_of_each_port(self):
+        green = _rf(msf=[_module(post_auth=False)], score=80)
+        second = _rf(msf=[_module(post_auth=False)], score=70)
+        yellow = _rf(exploitdb=["1"], score=95)
+        out = start_here(*self._scan(
+            ("h", 22, "OpenSSH", [yellow]),
+            ("h", 445, "Samba", [green, second]),
+            ("h", 80, "Apache httpd", [_rf(score=99)])), color=False)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 3)         # title and two ports, no red
+        self.assertIn("445/tcp", lines[1])      # green first, once
+        self.assertIn("80.0", lines[1])
+        self.assertIn("22/tcp", lines[2])
+        self.assertNotIn("h ", out)             # one host: no need to name it
+
+    def test_start_here_stops_at_three_and_names_hosts_when_several(self):
+        rf = _rf(exploitdb=["1"], score=10)
+        out = start_here(*self._scan(
+            *[(f"10.0.0.{n}", 80, "Apache httpd", [rf]) for n in range(1, 6)]),
+            color=False)
+        self.assertEqual(len(out.splitlines()), 4)
+        self.assertIn("10.0.0.1", out)
+
+    def test_start_here_says_when_there_is_nothing(self):
+        out = start_here(*self._scan(("h", 80, "Apache httpd", [_rf()])),
+                         color=False)
+        self.assertIn("no flaw with a public exploit", out)
 
     def test_legend_lists_all_three(self):
         text = legend(color=False)

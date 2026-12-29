@@ -44,6 +44,7 @@ _COLOR = {
 # yellow flaws listed per port before the rest become a count: past the first
 # few they are weak leads, and a service with no version can have dozens
 _TOP = 5
+_START = 3      # how many ports the "start here" summary names
 _NOT_CHECKED = "36"              # cyan: a service we didn't recognise, not a verdict
 
 
@@ -99,6 +100,44 @@ def _paint(text: str, code: str, on: bool) -> str:
 
 # --- rendering -------------------------------------------------------------
 
+def _best_first(rf: RankedFinding):
+    """Green before yellow before red, then by score."""
+    return (_ORDER[verdict(rf)], -rf.score)
+
+
+def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
+    """The short answer: the best flaw of the few most promising ports.
+
+    One line per port, so it reads as different doors to try rather than
+    several flaws behind the same one.
+    """
+    best = []
+    for key, rfs in ranked_by_key.items():
+        top = min(rfs, key=_best_first, default=None)
+        if top is not None and verdict(top) is not Verdict.NO_FOOTHOLD:
+            best.append((key, top))
+    best.sort(key=lambda pair: (_best_first(pair[1]), pair[0]))
+
+    lines = [_paint("start here", "1", color)]
+    if not best:
+        lines.append("  no flaw with a public exploit in the programs checked")
+        return "\n".join(lines)
+
+    several_hosts = len({key[0] for key in idents_by_key}) > 1
+    rows = []
+    for key, rf in best[:_START]:
+        host, proto, port = key
+        rows.append(([host] if several_hosts else [])
+                    + [f"{port}/{proto}", idents_by_key[key].product,
+                       rf.cve.id, f"{rf.score:.1f}"])
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    for n, (row, (_key, rf)) in enumerate(zip(rows, best), start=1):
+        v = verdict(rf)
+        cells = "  ".join(c.ljust(w) for c, w in zip(row, widths))
+        lines.append(f"  {n}. {cells}  {_paint(v.value, _COLOR[v], color)}")
+    return "\n".join(lines)
+
+
 def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
            show_all: bool = False) -> str:
     """The grouped, coloured 'where do I start' view, as one string.
@@ -137,8 +176,7 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
                                        "listed there", "2", color))
             continue
 
-        rfs = sorted(ranked_by_key.get(key, []),
-                     key=lambda r: (_ORDER[verdict(r)], -r.score))
+        rfs = sorted(ranked_by_key.get(key, []), key=_best_first)
         shown = hidden = yellow = 0
         for rf in rfs:
             v = verdict(rf)
@@ -230,6 +268,7 @@ def _main(argv: list[str]) -> int:
         return 1
 
     ranked = rank(screen(idents, plain), store)
+    print(start_here(ranked, idents_by_key, color))
     print(render(ranked, idents_by_key, color, show_all=ns.all))
     print("\n" + legend(color))
     return 0
