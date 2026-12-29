@@ -1,0 +1,139 @@
+"""Tests for the version-match engine. Run with:  python -m unittest -v
+
+Pure logic, no network. Covers the headline case: OpenSSH 4.7p1 against a
+flaw that only affected 1.2.27 must read NOT_AFFECTED.
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from foothold.match import (  # noqa: E402
+    Applicability, VersionRange, applicability, normalize_version,
+    parse_ranges, version_in_range,
+)
+
+
+class TestNormalize(unittest.TestCase):
+    def test_strips_distro(self):
+        self.assertEqual(normalize_version("3.0.20-Debian"), "3.0.20")
+
+    def test_keeps_patch_letter(self):
+        self.assertEqual(normalize_version("4.7p1"), "4.7p1")
+
+    def test_empty(self):
+        self.assertEqual(normalize_version(""), "")
+
+
+class TestVersionInRange(unittest.TestCase):
+    def test_exact_match(self):
+        r = VersionRange(exact="2.3.4")
+        self.assertTrue(version_in_range("2.3.4", r))
+        self.assertFalse(version_in_range("2.3.5", r))
+
+    def test_exact_old_flaw_does_not_match_new_version(self):
+        # the headline false positive: openssh 1.2.27 flaw vs 4.7p1
+        r = VersionRange(exact="1.2.27")
+        self.assertFalse(version_in_range("4.7p1", r))
+
+    def test_bounded_range_inclusive_start_exclusive_end(self):
+        r = VersionRange(start="3.0.0", start_inclusive=True,
+                         end="3.0.25", end_inclusive=False)
+        self.assertTrue(version_in_range("3.0.0", r))     # start, inclusive
+        self.assertTrue(version_in_range("3.0.20", r))    # inside
+        self.assertFalse(version_in_range("3.0.25", r))   # end, exclusive
+        self.assertFalse(version_in_range("2.9.9", r))    # below
+        self.assertFalse(version_in_range("3.1.0", r))    # above
+
+    def test_patch_letter_orders_after_base(self):
+        # 4.7p1 must sort after 4.7 (the patch is later)
+        r = VersionRange(start="4.7", start_inclusive=False, end=None)
+        self.assertTrue(version_in_range("4.7p1", r))
+        self.assertFalse(version_in_range("4.7", r))      # equals start, excl
+
+    def test_no_bounds_no_exact_matches_everything(self):
+        r = VersionRange()
+        self.assertTrue(version_in_range("9.9.9", r))
+
+    def test_empty_version_never_matches(self):
+        self.assertFalse(version_in_range("", VersionRange(exact="1.0")))
+
+
+class TestApplicability(unittest.TestCase):
+    def test_affected(self):
+        ranges = [VersionRange(exact="2.3.4")]
+        self.assertIs(applicability("2.3.4", ranges), Applicability.AFFECTED)
+
+    def test_not_affected_when_ranges_exist_but_none_match(self):
+        ranges = [VersionRange(exact="1.2.27")]
+        self.assertIs(applicability("4.7p1", ranges), Applicability.NOT_AFFECTED)
+
+    def test_unknown_without_ranges(self):
+        self.assertIs(applicability("4.7p1", []), Applicability.UNKNOWN)
+
+    def test_unknown_without_version(self):
+        self.assertIs(applicability("", [VersionRange(exact="1.0")]),
+                      Applicability.UNKNOWN)
+
+    def test_affected_if_any_range_matches(self):
+        ranges = [VersionRange(exact="1.2.27"), VersionRange(exact="4.7p1")]
+        self.assertIs(applicability("4.7p1", ranges), Applicability.AFFECTED)
+
+
+class TestParseRanges(unittest.TestCase):
+    # shaped like NVD's real block for the vsftpd backdoor: the app pinned to
+    # one version, plus Debian OS entries that must be ignored.
+    VSFTPD_CFG = [
+        {"nodes": [{"operator": "OR", "cpeMatch": [
+            {"vulnerable": True,
+             "criteria": "cpe:2.3:a:vsftpd_project:vsftpd:2.3.4:*:*:*:*:*:*:*"},
+        ]}]},
+        {"nodes": [{"operator": "OR", "cpeMatch": [
+            {"vulnerable": True,
+             "criteria": "cpe:2.3:o:debian:debian_linux:8.0:*:*:*:*:*:*:*"},
+            {"vulnerable": True,
+             "criteria": "cpe:2.3:o:debian:debian_linux:9.0:*:*:*:*:*:*:*"},
+        ]}]},
+    ]
+
+    def test_keeps_only_the_named_product(self):
+        ranges = parse_ranges(self.VSFTPD_CFG, "vsftpd_project", "vsftpd")
+        self.assertEqual(len(ranges), 1)
+        self.assertEqual(ranges[0].exact, "2.3.4")
+
+    def test_ignores_os_entries(self):
+        # querying for debian would only find the OS rows, not vsftpd's
+        ranges = parse_ranges(self.VSFTPD_CFG, "vsftpd_project", "vsftpd")
+        self.assertTrue(all(r.exact != "8.0" for r in ranges))
+
+    def test_reads_version_bounds(self):
+        cfg = [{"nodes": [{"cpeMatch": [
+            {"vulnerable": True,
+             "criteria": "cpe:2.3:a:apache:tomcat:*:*:*:*:*:*:*:*",
+             "versionStartIncluding": "9.0.0",
+             "versionEndExcluding": "9.0.40"},
+        ]}]}]
+        ranges = parse_ranges(cfg, "apache", "tomcat")
+        self.assertEqual(len(ranges), 1)
+        r = ranges[0]
+        self.assertIsNone(r.exact)
+        self.assertEqual(r.start, "9.0.0")
+        self.assertTrue(r.start_inclusive)
+        self.assertEqual(r.end, "9.0.40")
+        self.assertFalse(r.end_inclusive)
+
+    def test_skips_non_vulnerable_matches(self):
+        cfg = [{"nodes": [{"cpeMatch": [
+            {"vulnerable": False,
+             "criteria": "cpe:2.3:a:apache:tomcat:9.0.0:*:*:*:*:*:*:*"},
+        ]}]}]
+        self.assertEqual(parse_ranges(cfg, "apache", "tomcat"), [])
+
+    def test_empty_configurations(self):
+        self.assertEqual(parse_ranges([], "vsftpd_project", "vsftpd"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

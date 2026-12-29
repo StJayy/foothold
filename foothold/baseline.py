@@ -18,10 +18,11 @@ import re
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from .identify import Identity
+from .match import VersionRange, parse_ranges
 
 NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
@@ -32,6 +33,7 @@ class Cve:
     score: float | None       # CVSS base score, None if NVD has none
     severity: str             # LOW/MEDIUM/HIGH/CRITICAL, "" if none
     description: str
+    ranges: list[VersionRange] = field(default_factory=list)  # affected versions
 
 
 # (vendor, product, version) -> list of CVEs. version may be "".
@@ -50,7 +52,7 @@ def _query_version(version: str) -> str:
     return head or "*"
 
 
-def _parse_nvd(payload: dict) -> list[Cve]:
+def _parse_nvd(payload: dict, vendor: str, product: str) -> list[Cve]:
     out: list[Cve] = []
     for item in payload.get("vulnerabilities", []):
         cve = item.get("cve", {})
@@ -68,7 +70,9 @@ def _parse_nvd(payload: dict) -> list[Cve]:
                 score = data.get("baseScore")
                 severity = data.get("baseSeverity") or metrics[key][0].get("baseSeverity", "")
                 break
-        out.append(Cve(id=cid, score=score, severity=severity, description=desc))
+        ranges = parse_ranges(cve.get("configurations", []), vendor, product)
+        out.append(Cve(id=cid, score=score, severity=severity,
+                       description=desc, ranges=ranges))
     return out
 
 
@@ -88,7 +92,7 @@ def nvd_source(cache_dir: str = "data/feeds/nvd_cache",
         cache = os.path.join(cache_dir, safe + ".json")
         if os.path.exists(cache):
             with open(cache, encoding="utf-8") as fh:
-                return _parse_nvd(json.load(fh))
+                return _parse_nvd(json.load(fh), vendor, product)
 
         cpe = f"cpe:2.3:a:{vendor}:{product}"
         if qver != "*":
@@ -105,7 +109,7 @@ def nvd_source(cache_dir: str = "data/feeds/nvd_cache",
 
         with open(cache, "w", encoding="utf-8") as fh:
             json.dump(payload, fh)
-        return _parse_nvd(payload)
+        return _parse_nvd(payload, vendor, product)
 
     return source
 
