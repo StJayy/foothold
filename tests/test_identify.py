@@ -65,6 +65,15 @@ class TestRealProgram(unittest.TestCase):
         i = _ident("80/tcp open http Apache httpd 2.4.41 ((Ubuntu))")
         self.assertEqual(i.cpe_product, "http_server")
 
+    def test_microsoft_sql_server(self):
+        i = _ident("1433/tcp open ms-sql-s Microsoft SQL Server 2017 "
+                   "14.00.1000.00; RTM")
+        self.assertEqual(i.product, "Microsoft SQL Server")
+        self.assertEqual(i.vendor, "microsoft")
+        self.assertEqual(i.cpe_product, "sql_server")
+        self.assertEqual(i.version, "2017")
+        self.assertTrue(i.known)
+
     def test_unknown_program_is_not_pinned(self):
         # Must NOT be promoted to some look-alike: this was a false positive
         # in the throwaway trial.

@@ -41,6 +41,7 @@ _KNOWN: tuple[_Rule, ...] = (
     _Rule(("openssh",), "OpenSSH", "openbsd", "openssh"),
     # 139 and 445 are two doors into the same smbd
     _Rule(("samba",), "Samba", "samba", "samba", one_per_host=True),
+    _Rule(("microsoft sql server",), "Microsoft SQL Server", "microsoft", "sql_server"),
     _Rule(("apache tomcat", "tomcat"), "Apache Tomcat", "apache", "tomcat"),
     _Rule(("apache httpd", "apache http"), "Apache httpd", "apache", "http_server"),
     # distcc is hosted by the Samba project, and NVD files its big flaw
