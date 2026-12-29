@@ -74,6 +74,29 @@ class TestRealProgram(unittest.TestCase):
         self.assertEqual(i.version, "2017")
         self.assertTrue(i.known)
 
+    def test_windows_server_behind_smb(self):
+        # the OS name carries the version number, which the parser splits off:
+        # the match has to see the whole banner
+        i = _ident("445/tcp open microsoft-ds Microsoft Windows Server 2008 "
+                   "R2 - 2012 microsoft-ds")
+        self.assertEqual(i.vendor, "microsoft")
+        self.assertEqual(i.cpe_product, "windows_server_2008")
+        self.assertEqual(i.cpe_part, "o")          # an OS, not an application
+        self.assertTrue(i.known)
+        self.assertEqual(i.source, "banner")       # nmap named it, not misleading
+        self.assertEqual(i.note, "")
+
+    def test_windows_client_behind_smb(self):
+        i = _ident("445/tcp open microsoft-ds Microsoft Windows 7 Professional "
+                   "7601 Service Pack 1 microsoft-ds")
+        self.assertEqual(i.cpe_product, "windows_7")
+        self.assertEqual(i.cpe_part, "o")
+
+    def test_windows_rpc_without_an_os_stays_unknown(self):
+        # 135/139 name Windows but no OS version: nothing to look up, so honest
+        i = _ident("135/tcp open msrpc Microsoft Windows RPC")
+        self.assertFalse(i.known)
+
     def test_unknown_program_is_not_pinned(self):
         # Must NOT be promoted to some look-alike: this was a false positive
         # in the throwaway trial.

@@ -38,8 +38,9 @@ class Cve:
     attack_vector: str = ""   # NETWORK/ADJACENT_NETWORK/LOCAL/PHYSICAL, "" if none
 
 
-# (vendor, product, version) -> list of CVEs. version may be "".
-CveSource = Callable[[str, str, str], list[Cve]]
+# (vendor, product, version, part) -> list of CVEs. version may be ""; part is
+# the CPE part, "a" (application) or "o" (operating system).
+CveSource = Callable[[str, str, str, str], list[Cve]]
 
 
 def _paginate(fetch: Callable[[int], dict]) -> list[dict]:
@@ -99,7 +100,8 @@ def nvd_source(cache_dir: str = "data/feeds/nvd_cache",
     os.makedirs(cache_dir, exist_ok=True)
     last = {"t": 0.0}
 
-    def source(vendor: str, product: str, version: str) -> list[Cve]:
+    def source(vendor: str, product: str, version: str,
+               part: str = "a") -> list[Cve]:
         # Query by product, never by version: NVD indexes many flaws by a
         # version range, and pinning the version in the query misses those.
         # We fetch everything for the product and let screen() do the version
@@ -110,7 +112,7 @@ def nvd_source(cache_dir: str = "data/feeds/nvd_cache",
             with open(cache, encoding="utf-8") as fh:
                 return _parse_nvd(json.load(fh), vendor, product)
 
-        cpe = f"cpe:2.3:a:{vendor}:{product}"
+        cpe = f"cpe:2.3:{part}:{vendor}:{product}"
 
         def fetch(start_index: int) -> dict:
             params = {"virtualMatchString": cpe, "startIndex": start_index}
@@ -149,11 +151,12 @@ def _cves_for(ident: Identity, source: CveSource) -> list[Cve]:
     on the Samba one.
     """
     strangers = misfiled_here(ident.vendor, ident.cpe_product)
-    cves = [c for c in source(ident.vendor, ident.cpe_product, ident.version)
+    cves = [c for c in source(ident.vendor, ident.cpe_product, ident.version,
+                              ident.cpe_part)
             if not any(_is_about(c, name) for name in strangers)]
     have = {c.id for c in cves}
     for vendor, product in ident.filed_under:
-        cves += [c for c in source(vendor, product, ident.version)
+        cves += [c for c in source(vendor, product, ident.version, "a")
                  if c.id not in have and _is_about(c, ident.product)]
     return cves
 

@@ -25,7 +25,7 @@ FEED_DIR = os.path.join(os.path.dirname(__file__), "fixtures", "feeds")
 
 
 def _fake_nvd(*_args, **_kwargs):
-    def source(vendor, product, version):
+    def source(vendor, product, version, part="a"):
         if product == "vsftpd":
             return [baseline.Cve("CVE-2011-2523", 9.8, "CRITICAL", "backdoor",
                                  [VersionRange(exact="2.3.4")])]

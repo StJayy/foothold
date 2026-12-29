@@ -18,7 +18,7 @@ FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap"
 
 def fake_source(table):
     """Build a CveSource that answers from a dict keyed by (vendor, product)."""
-    def source(vendor, product, version):
+    def source(vendor, product, version, part="a"):
         return list(table.get((vendor, product), []))
     return source
 
@@ -53,6 +53,24 @@ class TestPaginate(unittest.TestCase):
         def fetch(start):
             return {"totalResults": 0, "resultsPerPage": 0, "vulnerabilities": []}
         self.assertEqual(_paginate(fetch), [])
+
+
+class TestCpePart(unittest.TestCase):
+    def test_os_product_is_queried_as_o(self):
+        # a Windows OS lives under an :o: CPE; the query must say so
+        from foothold.identify import identify
+        from foothold.nmap_parse import parse_scan
+        seen = {}
+
+        def source(vendor, product, version, part="a"):
+            seen[product] = part
+            return []
+
+        ident = identify(parse_scan(
+            "445/tcp open microsoft-ds Microsoft Windows Server 2008 "
+            "R2 - 2012 microsoft-ds")[0])
+        baseline([ident], source)
+        self.assertEqual(seen["windows_server_2008"], "o")
 
 
 class TestParseNvd(unittest.TestCase):
