@@ -1,0 +1,9 @@
+# Nmap scan: Vulhub apache httpd 2.4.49 lab
+# Intended foothold: path traversal -> RCE (CVE-2021-41773), no auth
+Nmap scan report for 127.0.0.1
+Host is up (0.00020s latency).
+PORT   STATE SERVICE VERSION
+80/tcp open  http    Apache httpd 2.4.49 ((Unix))
+Service Info: Host: localhost
+
+# Nmap done

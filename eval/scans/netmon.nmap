@@ -1,0 +1,14 @@
+# Nmap scan: HTB Netmon (public training box)
+# Intended foothold: PRTG command injection (CVE-2018-9276), creds pulled from FTP first
+Nmap scan report for 10.10.10.152
+Host is up (0.038s latency).
+PORT     STATE SERVICE      VERSION
+21/tcp   open  ftp          Microsoft ftpd
+80/tcp   open  http         Indy httpd 18.1.37.13946 (Paessler PRTG bandwidth monitor)
+135/tcp  open  msrpc        Microsoft Windows RPC
+139/tcp  open  netbios-ssn  Microsoft Windows netbios-ssn
+445/tcp  open  microsoft-ds Microsoft Windows Server 2008 R2 - 2012 microsoft-ds
+5985/tcp open  http         Microsoft HTTPAPI httpd 2.0 (SSDP/UPnP)
+Service Info: OS: Windows; CPE: cpe:/o:microsoft:windows
+
+# Nmap done
