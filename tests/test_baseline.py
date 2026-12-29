@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from foothold.nmap_parse import parse_file  # noqa: E402
+from foothold.nmap_parse import parse_file, parse_scan  # noqa: E402
 from foothold.identify import identify_all  # noqa: E402
 from foothold.baseline import baseline, Cve, _query_version  # noqa: E402
 
@@ -63,11 +63,15 @@ class TestBaseline(unittest.TestCase):
         self.assertEqual(ids, ["CVE-B", "CVE-A", "CVE-C"])
 
     def test_unknown_services_skipped(self):
-        # 3306 is closed/mysql (unknown) and must not appear.
-        found = baseline(self.idents, fake_source({}))
-        self.assertNotIn(self.k[3306], found)
-        # Known services appear even with an empty CVE list.
-        self.assertIn(self.k[21], found)
+        # a service with no vendor/product has nothing to look up and is skipped
+        idents = identify_all(parse_scan(
+            "Nmap scan report for h\n"
+            "21/tcp   open ftp          vsftpd 2.3.4\n"
+            "9999/tcp open some-service UnknownThing 1.0\n"))
+        found = baseline(idents, fake_source({("vsftpd_project", "vsftpd"): []}))
+        ports = {key[2] for key in found}
+        self.assertIn(21, ports)       # known: present even with no CVEs
+        self.assertNotIn(9999, ports)  # unknown: skipped
 
     def test_naive_list_is_long_and_undifferentiated(self):
         # The whole point: it hands back everything, high and low together.

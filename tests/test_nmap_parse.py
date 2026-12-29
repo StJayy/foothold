@@ -58,9 +58,10 @@ class TestParseScan(unittest.TestCase):
         self.services = parse_file(FIXTURE)
         self.by_port = {s.port: s for s in self.services}
 
-    def test_all_port_lines_parsed(self):
-        # Six open + one closed = seven port rows; prose and script lines out.
-        self.assertEqual(len(self.services), 7)
+    def test_only_open_ports_parsed(self):
+        # Six open ports; the one closed row and all prose/script lines are out.
+        self.assertEqual(len(self.services), 6)
+        self.assertTrue(all(s.state == "open" for s in self.services))
 
     def test_script_and_header_lines_ignored(self):
         self.assertNotIn(0, self.by_port)
@@ -75,8 +76,9 @@ class TestParseScan(unittest.TestCase):
         self.assertEqual(s.product, "Samba smbd")
         self.assertEqual(s.version, "3.0.20-Debian")
 
-    def test_closed_port_state_recorded(self):
-        self.assertEqual(self.by_port[3306].state, "closed")
+    def test_closed_port_is_dropped(self):
+        # 3306 is closed in the fixture, so it must not appear at all.
+        self.assertNotIn(3306, self.by_port)
 
     def test_port_is_int(self):
         self.assertIsInstance(self.by_port[80].port, int)
@@ -114,6 +116,23 @@ class TestMultiHost(unittest.TestCase):
     def test_host_empty_before_any_report_line(self):
         svc = parse_scan("80/tcp open http Apache httpd 2.4.49")
         self.assertEqual(svc[0].host, "")
+
+
+class TestOnlyOpenPorts(unittest.TestCase):
+    # a closed or filtered port is not a way in; only "open" should survive.
+    SCAN = (
+        "Nmap scan report for 10.0.0.9\n"
+        "PORT     STATE         SERVICE VERSION\n"
+        "21/tcp   open          ftp     vsftpd 2.3.4\n"
+        "22/tcp   closed        ssh\n"
+        "23/tcp   filtered      telnet\n"
+        "80/tcp   open|filtered http\n"
+    )
+
+    def test_only_open_ports_kept(self):
+        services = parse_scan(self.SCAN)
+        self.assertEqual({s.port for s in services}, {21})
+        self.assertTrue(all(s.state == "open" for s in services))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 """Read an nmap service scan into structured services.
 
 Works on nmap's normal output (``-oN`` / the ``.nmap`` file), which is what
-most people keep. Each open port becomes one :class:`Service`. The raw
+most people keep. Each open port becomes one :class:`Service`; closed and
+filtered ports are a dead end for a foothold and are skipped. The raw
 version banner is always kept untouched, so later steps can re-read it (for
 example the product in parentheses, handled in the next step).
 
@@ -99,6 +100,10 @@ def parse_scan(text: str) -> list[Service]:
         # prose never match the port pattern, so they fall away here.
         m = _PORT_LINE.match(line)
         if not m:
+            continue
+        # Only "open" is a way in. "closed", "filtered" and even
+        # "open|filtered" (nmap unsure) are not worth ranking.
+        if m.group("state") != "open":
             continue
         banner = (m.group("banner") or "").strip()
         product, version, extrainfo = _split_banner(banner)

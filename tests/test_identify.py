@@ -71,7 +71,8 @@ class TestOnFixture(unittest.TestCase):
         self.idents = {i.service.port: i for i in identify_all(parse_file(FIXTURE))}
 
     def test_every_service_has_identity(self):
-        self.assertEqual(len(self.idents), 7)
+        # six open ports in the fixture (the closed one is dropped at parse)
+        self.assertEqual(len(self.idents), 6)
 
     def test_known_vs_unknown(self):
         self.assertTrue(self.idents[21].known)    # vsftpd
