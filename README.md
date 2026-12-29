@@ -8,6 +8,8 @@ It never runs an exploit. It says *try this first*, never *this is
 vulnerable*.
 
 ```
+127.0.0.1
+
 80/tcp  Apache httpd 2.4.49
   * CVE-2021-41773  CVSS 9.8  [exploitable]  score 134.9
       Metasploit module (excellent); no login needed; in CISA KEV
@@ -15,9 +17,13 @@ vulnerable*.
   * CVE-2021-42013  CVSS 9.8  [exploitable]  score 134.9
       Metasploit module (excellent); no login needed; in CISA KEV
       (exploited in the wild); used by ransomware; EPSS 100%
-  * 29 more with no public exploit (folded)
+  * CVE-2024-38475  CVSS 9.1  [to evaluate]  score 49.5
+      in CISA KEV (exploited in the wild); EPSS 100%
+  ...
+  * 5 more to evaluate (--all lists them)
+  * 102 more with no public exploit (folded)
 
-legend:  * exploitable    * to evaluate    * no foothold
+legend:  * exploitable    * to evaluate    * no foothold    ? not checked
 ```
 
 ---
@@ -48,14 +54,21 @@ Six small steps, each its own module and its own tests:
 |---|---|---|
 | 1. Parse | `nmap_parse` | nmap's normal output → structured services (port, banner, version) |
 | 2. Identify | `identify` | the real program behind the banner — PRTG behind `Indy httpd`, Samba behind `netbios-ssn` — with an NVD-style vendor/product identity. Unknowns stay unknown; they are never guessed into a lookalike |
-| 3. Baseline | `baseline` | every CVE NVD ties to that product/version, sorted by CVSS. This is the plain list — the thing the ranking has to beat |
-| 4. Screen | `screen` | keep a CVE only if the version really falls in its affected range (CPE `versionStart`/`versionEnd`). Tri-state: AFFECTED / NOT_AFFECTED / UNKNOWN. This is where the false positives are cut |
+| 3. Baseline | `baseline` | every CVE NVD ties to that product, whatever the version, sorted by CVSS. This is the plain list — the thing the ranking has to beat |
+| 4. Screen | `screen` | keep a CVE only if the version really falls in its affected range (CPE `versionStart`/`versionEnd`) and the banner doesn't contradict the operating system NVD asks for. Tri-state: AFFECTED / NOT_AFFECTED / UNKNOWN. This is where the false positives are cut |
 | 5. Rank | `rank` | score each surviving flaw by what makes a foothold, from the local feeds, and sort best-first |
-| 6. Report | `report` | group by port and colour by a one-word verdict — the view you actually read |
+| 6. Report | `report` | group by host and port and colour by a one-word verdict — the view you actually read |
 
 Everything runs locally. The nmap scan never leaves the machine; the only
 network calls are to public vulnerability feeds, cached on disk after the first
 download.
+
+### What it recognises
+
+Seven programs so far: vsftpd, OpenSSH, Samba, Apache httpd, Apache Tomcat,
+PRTG Network Monitor and distcc. Any other open port is still listed, marked
+`? not checked`, so a silent port is never mistaken for a safe one. Adding a
+program is one line in `foothold/identify.py`.
 
 ## The score: why a CVSS 6.0 can beat a CVSS 10.0
 
@@ -83,7 +96,7 @@ Each flaw is scored by summing those signals. The weights:
 | in CISA KEV (exploited in the wild) | **+25** | proof it works in real attacks, not just on paper |
 | &nbsp;&nbsp;…used by ransomware | **+10** | the loudest "this really gets used" signal there is |
 | EPSS probability *p* | **+20 × *p*** | a smooth nudge: a 90%-likely flaw gets +18, a 2% one gets +0.4 |
-| version could not be confirmed (UNKNOWN) | **−10** | pushed down, never dropped — a maybe isn't a no |
+| version or operating system could not be confirmed (UNKNOWN) | **−10** | pushed down, never dropped — a maybe isn't a no |
 | CVSS base score *s* | **+0.5 × *s*** | a *faint* tie-breaker only: enough to break a tie between otherwise-equal flaws, never enough to float a severe-but-useless flaw to the top |
 
 Worked example, both real flaws on Metasploitable's Samba 3.0.20:
@@ -91,11 +104,11 @@ Worked example, both real flaws on Metasploitable's Samba 3.0.20:
 - **CVE-2007-2447** (usermap, CVSS **6.0**) → score **≈ 88**: Metasploit
   excellent (+60), no login (+15), EPSS 51% (+10), CVSS (+3). This is the real
   way in.
-- **CVE-1999-0810** (an nmbd denial of service, CVSS **10.0**) → score **≈ 5**:
-  no exploit module, not in KEV, EPSS ~2% (+0.4), CVSS (+5). A perfect 10 that
-  gives you nothing.
+- **CVE-2007-4572** (an nmbd overflow, CVSS **9.3**) → score **≈ 6**: no public
+  exploit, not in KEV, EPSS 6% (+1), CVSS (+5). Severe on paper, nothing to
+  start from.
 
-The CVSS 6.0 ends up ~17× higher. That gap *is* the tool: it's the difference
+The CVSS 6.0 ends up ~15× higher. That gap *is* the tool: it's the difference
 between "most severe" and "where do I start".
 
 ### Honesty about the weights
@@ -105,33 +118,36 @@ judgement about what matters for a foothold — a working exploit beats raw
 severity, no-login beats post-auth, real-world use beats theory — and that
 judgement is the opinion the tool is making.
 
-They aren't pulled from nowhere, though: they were validated by the go/no-go
-measurement in [`eval/RESULTS.md`](eval/RESULTS.md), which checks that on real
-targets the ranking lifts the true entry path to the top. If the weights were
-nonsense, that test would have failed and the project would have stopped. It
-passed — see below. A learned model over labelled breach data would be the next
-step, not a claim this already is one.
+They were checked by the go/no-go measurement in
+[`eval/RESULTS.md`](eval/RESULTS.md): on five public training targets, does the
+ranking lift the true entry path to the top? It does — see below. Five famous
+targets are a sanity check, not a proof. A learned model over labelled breach
+data would be the next step, not a claim this already is one.
 
 ## Does it actually beat the plain list?
 
-Yes — measured, not asserted. Full method and caveats in
+Yes, on the five targets measured. Full method and caveats are in
 [`eval/RESULTS.md`](eval/RESULTS.md); the headline (run 2026-12-29):
 
-| Target | Entry path | Plain CVSS list | Foothold | Noise cut |
+| Target | Entry path | Plain CVSS list | Foothold | Flaws cut |
 |---|---|---|---|---|
-| HTB Lame | CVE-2007-2447 (Samba usermap) | #340 of 585 | #4 of 353 | 585 → 353 |
-| HTB Netmon | CVE-2018-9276 (PRTG) | #8 of 39 | **#1 of 25** | 39 → 25 |
-| Vulhub httpd 2.4.49 | CVE-2021-41773 (Apache RCE) | #10 of 372 | **#1 of 119** | 372 → 119 |
-| Vulhub Tomcat Ghostcat | CVE-2020-1938 (AJP→RCE) | #1 of 276 (13-way tie) | #2 of 81 | 276 → 81 |
-| Vulhub SambaCry | CVE-2017-7494 (share→RCE) | #27 of 432 | **#1 of 148** | 432 → 148 |
+| HTB Lame | CVE-2007-2447 (Samba usermap) | #211 of 369 | **#2 of 135** | 63% |
+| HTB Netmon | CVE-2018-9276 (PRTG) | #8 of 39 | **#1 of 25** | 36% |
+| Vulhub httpd 2.4.49 | CVE-2021-41773 (Apache RCE) | #10 of 372 | **#1 of 114** | 69% |
+| Vulhub Tomcat Ghostcat | CVE-2020-1938 (AJP to RCE) | #1 of 276 (13-way tie) | #2 of 81 | 71% |
+| Vulhub SambaCry | CVE-2017-7494 (share to RCE) | #14 of 215 | **#1 of 74** | 66% |
 
-**3 wins, 2 partials, 0 gaps.** The real way in moves from as deep as #340 to
-the top handful, with 40–70% of the noise removed. The two partials are the tool
-making the honest call, not failing: on Lame two flaws outrank the entry only
-because of a version we can't confirm and an open-ended range (neither is a real
-foothold on that box); on Ghostcat it ranks a *better* no-login exploit above
-the labelled entry. Full numbers and the three version-data caveats are in
-[`eval/RESULTS.md`](eval/RESULTS.md).
+**4 wins, 1 partial, 0 gaps.** The real way in is always first or second. The
+partial is Ghostcat, where a later Tomcat flaw with a no-login exploit ranks
+above the one the lab was built for.
+
+### What it can't see
+
+- **Backported fixes.** Debian, Ubuntu and Red Hat patch a flaw without
+  changing the version number, so a fully updated server can still be listed.
+  Check the package's changelog before believing it.
+- **Configuration.** A firewall, a disabled module or a hardened setting can
+  close a flaw that the version says is open.
 
 ---
 
@@ -149,8 +165,10 @@ output:
 nmap -sV -oN scan.nmap <target>
 ```
 
-No target handy? The repo ships real sample scans under `eval/scans/`
-(`lame.nmap`, `netmon.nmap`, `apache_2449.nmap`) you can run straight away.
+No target handy? The repo ships five sample scans of public training targets
+under `eval/scans/` that you can run straight away.
+
+Only scan machines you own or have permission to test.
 
 ### 2. Download the feeds (once)
 
@@ -163,7 +181,8 @@ python -m foothold.feeds --status      # check what's present
 ```
 
 NVD is queried live per product and cached the same way, so the first run on a
-new service reaches out to NVD; later runs on it are offline.
+new service reaches out to NVD; later runs on it are offline. To refresh
+everything, delete `data/feeds/nvd_cache/` and run `--download --force`.
 
 ### 3. Run it
 
@@ -171,8 +190,8 @@ new service reaches out to NVD; later runs on it are offline.
 python -m foothold eval/scans/apache_2449.nmap
 ```
 
-Output is grouped by port, best starting point first, coloured like a traffic
-light:
+Output is grouped by host and port, best starting point first, coloured like a
+traffic light:
 
 - **green — exploitable**: a reliable public exploit that needs no login. Go
   here first.
@@ -181,9 +200,12 @@ light:
   known-exploited with nothing local to hand.
 - **red — no foothold**: it applies, but there's no public exploit to use. Not a
   way in, so it's folded away into a count instead of cluttering the page.
+- **cyan — not checked**: the program wasn't recognised, so nothing was looked
+  up.
 
-Colour is on only when writing to a real terminal, so piping stays clean.
-Override it:
+Each port lists every green flaw and the best five yellow ones; `--all` lists
+the rest. Colour is on only when writing to a real terminal, so piping stays
+clean. Override it:
 
 ```bash
 python -m foothold scan.nmap --color always   # force colour (e.g. into less -R)
