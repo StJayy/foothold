@@ -8,6 +8,9 @@ It never runs an exploit. It says *try this first*, never *this is
 vulnerable*.
 
 ```
+start here
+  1. 80/tcp  Apache httpd  CVE-2021-41773  134.9  exploitable
+
 127.0.0.1
 
 80/tcp  Apache httpd 2.4.49
@@ -57,11 +60,11 @@ Six small steps, each its own module and its own tests:
 | 3. Baseline | `baseline` | every CVE NVD ties to that product, whatever the version, sorted by CVSS. This is the plain list — the thing the ranking has to beat |
 | 4. Screen | `screen` | keep a CVE only if the version really falls in its affected range (CPE `versionStart`/`versionEnd`) and the banner doesn't contradict the operating system NVD asks for. Tri-state: AFFECTED / NOT_AFFECTED / UNKNOWN. This is where the false positives are cut |
 | 5. Rank | `rank` | score each surviving flaw by what makes a foothold, from the local feeds, and sort best-first |
-| 6. Report | `report` | group by host and port and colour by a one-word verdict — the view you actually read |
+| 6. Report | `report` | name the best places to start, then group by host and port and colour by a one-word verdict — the view you actually read |
 
-Everything runs locally. The nmap scan never leaves the machine; the only
-network calls are to public vulnerability feeds, cached on disk after the first
-download.
+Everything runs locally. The scan never leaves the machine: the only network
+calls are to public vulnerability feeds, cached on disk after the first
+download, and to the target you name if you ask for a scan with `--scan`.
 
 ### What it recognises
 
@@ -153,24 +156,22 @@ above the one the lab was built for.
 
 ## Use it locally
 
-Pure Python standard library — **nothing to install.** Needs Python 3.12+
-(developed on 3.14).
+### Requirements
 
-### 1. Get a scan
-
-Point nmap at a target with service/version detection and save the normal
-output:
+- **Python 3.12+** (developed on 3.14). Standard library only, so there is
+  nothing to `pip install`.
+- **nmap**, *optional*: only to scan from Foothold with `--scan`. Reading a
+  saved scan doesn't need it. Kali ships with it; on Debian or Ubuntu
+  `sudo apt install nmap`, elsewhere see [nmap.org](https://nmap.org/download).
 
 ```bash
-nmap -sV -oN scan.nmap <target>
+git clone https://github.com/StJayy/foothold
+cd foothold
 ```
 
-No target handy? The repo ships five sample scans of public training targets
-under `eval/scans/` that you can run straight away.
+On Linux the command may be `python3` instead of `python`.
 
-Only scan machines you own or have permission to test.
-
-### 2. Download the feeds (once)
+### 1. Download the feeds (once)
 
 Fetched once and cached under `data/feeds/` (git-ignored); after that it runs
 offline. Sources: CISA KEV, EPSS, Exploit-DB, Metasploit module metadata.
@@ -184,13 +185,39 @@ NVD is queried live per product and cached the same way, so the first run on a
 new service reaches out to NVD; later runs on it are offline. To refresh
 everything, delete `data/feeds/nvd_cache/` and run `--download --force`.
 
-### 3. Run it
+### 2. Run it
+
+On one of the five sample scans of public training targets that ship with the
+repo:
 
 ```bash
-python -m foothold eval/scans/apache_2449.nmap
+python -m foothold eval/scans/lame.nmap
 ```
 
-Output is grouped by host and port, best starting point first, coloured like a
+On a scan you already have, saved in nmap's normal output:
+
+```bash
+nmap -sV -oN scan.nmap <target>
+python -m foothold scan.nmap
+```
+
+Or let Foothold run nmap for you:
+
+```bash
+python -m foothold --scan <target>
+python -m foothold --scan <target> --no-ping   # the host doesn't answer ping
+```
+
+`--scan` runs a plain `nmap -sV` and keeps the file under `scans/`
+(git-ignored), so you can read it again later. For anything more, such as all
+65535 ports, run nmap yourself and pass the file.
+
+**Only scan machines you own or have permission to test.**
+
+### 3. Read the output
+
+It opens with *start here*: the best flaw of the three most promising ports.
+Below, everything is grouped by host and port, best first, coloured like a
 traffic light:
 
 - **green — exploitable**: a reliable public exploit that needs no login. Go
@@ -251,14 +278,15 @@ fixtures under `tests/fixtures/`.
 ## Rules
 
 - It never runs an exploit. It says *try this first*, never *this is vulnerable*.
-- Everything runs locally; no scan target ever leaves the machine.
+- Everything runs locally; what you scan is never sent anywhere.
+- It touches a target only with `--scan`, and only with nmap's service probes.
 - Only public data: NVD, CISA KEV, EPSS, Exploit-DB, Metasploit metadata.
 
 ## Layout
 
 ```
 foothold/      the tool, one module per step (parse → identify → baseline →
-               screen → rank → report)
+               screen → rank → report), plus the optional nmap run (scan)
 eval/          the go/no-go measurement and the sample scans
 tests/         one test module per step, run with unittest
 data/feeds/    downloaded feeds + NVD cache (git-ignored)
