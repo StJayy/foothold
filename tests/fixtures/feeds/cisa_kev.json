@@ -1,0 +1,31 @@
+{
+  "title": "CISA Catalog of Known Exploited Vulnerabilities",
+  "catalogVersion": "2026.12.28",
+  "count": 2,
+  "vulnerabilities": [
+    {
+      "cveID": "CVE-2007-2447",
+      "vendorProject": "Samba",
+      "product": "Samba",
+      "vulnerabilityName": "Samba Command Injection Vulnerability",
+      "dateAdded": "2022-03-25",
+      "shortDescription": "Samba username map script command execution.",
+      "requiredAction": "Apply updates per vendor instructions.",
+      "dueDate": "2022-04-15",
+      "knownRansomwareCampaignUse": "Known",
+      "notes": ""
+    },
+    {
+      "cveID": "CVE-2011-2523",
+      "vendorProject": "vsftpd",
+      "product": "vsftpd",
+      "vulnerabilityName": "vsftpd Backdoor",
+      "dateAdded": "2021-11-03",
+      "shortDescription": "vsftpd 2.3.4 contains a backdoor.",
+      "requiredAction": "Apply updates per vendor instructions.",
+      "dueDate": "2021-11-17",
+      "knownRansomwareCampaignUse": "Unknown",
+      "notes": ""
+    }
+  ]
+}
