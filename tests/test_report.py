@@ -1,0 +1,141 @@
+"""The traffic-light verdict and the colour plumbing - no network."""
+
+import unittest
+
+from foothold.baseline import Cve
+from foothold.feeds import Evidence, KevEntry, MsfModule
+from foothold.match import Applicability
+from foothold.rank import RankedFinding
+from foothold.screen import Finding
+from foothold.report import (
+    Verdict, verdict, use_color, _paint, render, legend,
+)
+
+
+def _rf(applicability=Applicability.AFFECTED, score=0.0, *,
+        msf=None, exploitdb=None, kev=None, epss=None, cvss=5.0):
+    cve = Cve(id="CVE-0000-0001", score=cvss, severity="", description="")
+    ev = Evidence(cve="CVE-0000-0001", kev=kev, epss=epss,
+                  exploitdb_ids=exploitdb or [], msf_modules=msf or [])
+    return RankedFinding(Finding(cve, applicability), ev, score, [])
+
+
+def _module(type="exploit", post_auth=False, rank=600):
+    return MsfModule(fullname=f"{type}/x", rank=rank, type=type,
+                     post_auth=post_auth, default_credential=None)
+
+
+class TestVerdict(unittest.TestCase):
+    def test_no_login_exploit_is_green(self):
+        rf = _rf(msf=[_module(post_auth=False)])
+        self.assertIs(verdict(rf), Verdict.EXPLOITABLE)
+
+    def test_exploit_that_needs_login_is_yellow(self):
+        rf = _rf(msf=[_module(post_auth=True)])
+        self.assertIs(verdict(rf), Verdict.EVALUATE)
+
+    def test_exploit_with_silent_auth_is_yellow(self):
+        rf = _rf(msf=[_module(post_auth=None)])
+        self.assertIs(verdict(rf), Verdict.EVALUATE)
+
+    def test_exploitdb_only_is_yellow(self):
+        rf = _rf(exploitdb=["12345"])
+        self.assertIs(verdict(rf), Verdict.EVALUATE)
+
+    def test_unknown_version_without_evidence_is_folded(self):
+        # not knowing if it applies is not, by itself, a reason to look
+        rf = _rf(applicability=Applicability.UNKNOWN)
+        self.assertIs(verdict(rf), Verdict.NO_FOOTHOLD)
+
+    def test_unknown_version_with_exploit_is_yellow(self):
+        # a strong exploit on an unconfirmed version is worth evaluating
+        rf = _rf(applicability=Applicability.UNKNOWN,
+                 msf=[_module(post_auth=False)])
+        self.assertIs(verdict(rf), Verdict.EVALUATE)
+
+    def test_no_login_exploit_on_unconfirmed_version_is_not_green(self):
+        rf = _rf(applicability=Applicability.UNKNOWN,
+                 msf=[_module(post_auth=False)])
+        self.assertIsNot(verdict(rf), Verdict.EXPLOITABLE)
+
+    def test_kev_without_local_exploit_is_yellow(self):
+        rf = _rf(kev=KevEntry("CVE-0000-0001", "2022-01-01", False))
+        self.assertIs(verdict(rf), Verdict.EVALUATE)
+
+    def test_applies_but_no_evidence_is_red(self):
+        rf = _rf()
+        self.assertIs(verdict(rf), Verdict.NO_FOOTHOLD)
+
+    def test_auxiliary_module_does_not_count_as_exploit(self):
+        # an auxiliary scanner is not a way in on its own
+        rf = _rf(msf=[_module(type="auxiliary", post_auth=False)])
+        self.assertIs(verdict(rf), Verdict.NO_FOOTHOLD)
+
+
+class TestColorPlumbing(unittest.TestCase):
+    def test_override_always_and_never(self):
+        self.assertTrue(use_color(None, "always"))
+        self.assertFalse(use_color(None, "never"))
+
+    def test_no_color_env_wins(self, ):
+        import os
+        old = os.environ.get("NO_COLOR")
+        os.environ["NO_COLOR"] = "1"
+        try:
+            self.assertFalse(use_color(None, "auto"))
+        finally:
+            if old is None:
+                del os.environ["NO_COLOR"]
+            else:
+                os.environ["NO_COLOR"] = old
+
+    def test_non_tty_stream_is_plain(self):
+        class Fake:
+            def isatty(self):
+                return False
+        self.assertFalse(use_color(Fake(), "auto"))
+
+    def test_paint_off_is_plain(self):
+        self.assertEqual(_paint("hi", "32", False), "hi")
+
+    def test_paint_on_wraps_in_ansi(self):
+        self.assertEqual(_paint("hi", "32", True), "\033[32mhi\033[0m")
+
+
+class TestRender(unittest.TestCase):
+    def _idents(self):
+        class I:
+            class service:
+                port = 445
+            product = "Samba"
+            version = "3.0.20"
+        return {445: I}
+
+    def test_no_color_output_has_no_escapes(self):
+        green = _rf(msf=[_module(post_auth=False)], score=90)
+        out = render({445: [green]}, self._idents(), color=False)
+        self.assertNotIn("\033", out)
+        self.assertIn("exploitable", out)
+        self.assertIn("CVE-0000-0001", out)
+
+    def test_red_findings_are_folded_into_a_count(self):
+        red1, red2 = _rf(score=1), _rf(score=2)
+        out = render({445: [red1, red2]}, self._idents(), color=False)
+        self.assertIn("2 more with no public exploit (folded)", out)
+
+    def test_greens_sort_above_yellows(self):
+        green = _rf(msf=[_module(post_auth=False)], score=10)   # low score
+        yellow = _rf(kev=KevEntry("CVE-0000-0001", "2022-01-01", False),
+                     score=99)                                  # high score
+        out = render({445: [yellow, green]}, self._idents(), color=False)
+        # despite its lower score, the green (no-login exploit) is listed first
+        self.assertLess(out.index("exploitable"), out.index("to evaluate"))
+
+    def test_legend_lists_all_three(self):
+        text = legend(color=False)
+        for v in Verdict:
+            self.assertIn(v.value, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

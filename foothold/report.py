@@ -1,0 +1,179 @@
+"""Colour the ranked flaws like a traffic light: where do I start?
+
+The ranking (:mod:`foothold.rank`) already scored each flaw as a starting
+point. This turns that into the view you actually read, grouped by port and
+coloured by a one-word verdict:
+
+- **green  - exploitable**: a reliable public exploit that needs no login.
+  Go here first.
+- **yellow - to evaluate**: something to work with, but with a catch - it
+  needs a login, it is only a rough PoC, the version could not be confirmed,
+  or it is known-exploited in the wild with nothing local to hand.
+- **red    - no foothold**: it applies, but there is no public exploit to
+  use. Not a way in, so it is folded away into a count.
+
+The verdict is read from the same evidence the score is, so colour and score
+always tell the same story. Colour is ANSI, on only when writing to a real
+terminal (honours ``NO_COLOR`` and a ``--color`` override), so piping the
+output stays clean.
+"""
+
+from __future__ import annotations
+
+import os
+from enum import Enum
+
+from .feeds import FeedStore
+from .match import Applicability
+from .rank import RankedFinding, rank
+
+
+class Verdict(Enum):
+    EXPLOITABLE = "exploitable"
+    EVALUATE = "to evaluate"
+    NO_FOOTHOLD = "no foothold"
+
+
+# traffic-light order: green first, red last
+_ORDER = {Verdict.EXPLOITABLE: 0, Verdict.EVALUATE: 1, Verdict.NO_FOOTHOLD: 2}
+_COLOR = {
+    Verdict.EXPLOITABLE: "32",   # green
+    Verdict.EVALUATE: "33",      # yellow
+    Verdict.NO_FOOTHOLD: "31",   # red
+}
+
+
+def verdict(rf: RankedFinding) -> Verdict:
+    """The traffic-light call for one ranked flaw, from its evidence.
+
+    Yellow is kept for flaws with a real reason to look - an exploit, or
+    known-exploited in the wild. A flaw with nothing to use is folded away
+    whether or not we could confirm its version, so an unconfirmed version is
+    not, on its own, a reason to spend attention on it.
+    """
+    ev = rf.evidence
+    affected = rf.finding.applicability is Applicability.AFFECTED
+    exploits = [m for m in ev.msf_modules if m.type == "exploit"]
+
+    if affected and any(m.post_auth is False for m in exploits):
+        return Verdict.EXPLOITABLE          # reliable exploit, no login, confirmed
+    if exploits or ev.exploitdb_ids:
+        return Verdict.EVALUATE             # an exploit, but with a catch
+    if ev.kev is not None:
+        return Verdict.EVALUATE             # exploited in the wild, nothing local
+    return Verdict.NO_FOOTHOLD              # nothing to use - fold it away
+
+
+# --- colour plumbing -------------------------------------------------------
+
+def _enable_windows_vt() -> None:
+    """Best-effort: let an old Windows console understand ANSI. Harmless else."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
+    except Exception:
+        pass
+
+
+def use_color(stream, override: str = "auto") -> bool:
+    if override == "always":
+        return True
+    if override == "never":
+        return False
+    if os.environ.get("NO_COLOR"):
+        return False
+    return bool(getattr(stream, "isatty", lambda: False)())
+
+
+def _paint(text: str, code: str, on: bool) -> str:
+    return f"\033[{code}m{text}\033[0m" if on else text
+
+
+# --- rendering -------------------------------------------------------------
+
+def render(ranked_by_port: dict[int, list[RankedFinding]],
+           idents_by_port: dict, color: bool) -> str:
+    """The grouped, coloured 'where do I start' view, as one string."""
+    lines: list[str] = []
+    for port in sorted(ranked_by_port):
+        ident = idents_by_port[port]
+        ver = f" {ident.version}" if ident.version else ""
+        lines.append("")
+        lines.append(_paint(f"{port}/tcp  {ident.product}{ver}", "1", color))
+
+        rfs = sorted(ranked_by_port[port],
+                     key=lambda r: (_ORDER[verdict(r)], -r.score))
+        hidden = 0
+        for rf in rfs:
+            v = verdict(rf)
+            if v is Verdict.NO_FOOTHOLD:
+                hidden += 1
+                continue
+            dot = _paint("*", _COLOR[v], color)
+            label = _paint(v.value, _COLOR[v], color)
+            cvss = rf.cve.score if rf.cve.score is not None else "?"
+            lines.append(f"  {dot} {rf.cve.id}  CVSS {cvss}  "
+                         f"[{label}]  score {rf.score:.1f}")
+            why = "; ".join(rf.reasons) or "no exploit evidence"
+            lines.append("      " + _paint(why, "2", color))
+        if hidden:
+            dot = _paint("*", _COLOR[Verdict.NO_FOOTHOLD], color)
+            lines.append(_paint(
+                f"  {dot} {hidden} more with no public exploit (folded)",
+                "2", color))
+    return "\n".join(lines)
+
+
+def legend(color: bool) -> str:
+    parts = [_paint(f"* {v.value}", _COLOR[v], color) for v in Verdict]
+    return "legend:  " + "    ".join(parts)
+
+
+def _main(argv: list[str]) -> int:
+    import argparse
+    import sys
+
+    from .baseline import baseline, nvd_source
+    from .identify import identify_all
+    from .nmap_parse import parse_file
+    from .screen import screen
+
+    parser = argparse.ArgumentParser(
+        prog="python -m foothold",
+        description="Read an nmap scan and say where to start to get in.")
+    parser.add_argument("scan", help="an nmap -sV scan (normal output)")
+    parser.add_argument("--color", choices=("auto", "always", "never"),
+                        default="auto", help="when to colour the output")
+    parser.add_argument("--no-color", action="store_true",
+                        help="never colour the output (same as --color never)")
+    ns = parser.parse_args(argv[1:])
+    override = "never" if ns.no_color else ns.color
+
+    _enable_windows_vt()
+    color = use_color(sys.stdout, override)
+
+    store = FeedStore()
+    if store.missing():
+        print(f"note: feeds not downloaded ({', '.join(store.missing())}); "
+              f"run 'python -m foothold.feeds --download'", file=sys.stderr)
+
+    idents = identify_all(parse_file(ns.scan))
+    idents_by_port = {i.service.port: i for i in idents}
+    try:
+        plain = baseline(idents, nvd_source())
+    except Exception as exc:
+        print(f"could not reach NVD: {exc}", file=sys.stderr)
+        return 1
+
+    ranked = rank(screen(idents, plain), store)
+    print(render(ranked, idents_by_port, color))
+    print("\n" + legend(color))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(_main(__import__("sys").argv))
