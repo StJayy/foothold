@@ -25,6 +25,8 @@ class _Rule:
     name: str               # human name
     vendor: str             # NVD vendor
     product: str            # NVD product
+    # other NVD (vendor, product) pairs this program's flaws are filed under
+    filed_under: tuple[tuple[str, str], ...] = ()
 
 
 # Small on purpose. Each entry is one program we can name with confidence;
@@ -37,7 +39,9 @@ _KNOWN: tuple[_Rule, ...] = (
     _Rule(("samba",), "Samba", "samba", "samba"),
     _Rule(("apache tomcat", "tomcat"), "Apache Tomcat", "apache", "tomcat"),
     _Rule(("apache httpd", "apache http"), "Apache httpd", "apache", "http_server"),
-    _Rule(("distcc",), "distcc", "distcc", "distcc"),
+    # distcc is hosted by the Samba project, and NVD files its big flaw
+    # (CVE-2004-2687) under samba:samba
+    _Rule(("distcc",), "distcc", "distcc", "distcc", (("samba", "samba"),)),
 )
 
 
@@ -52,11 +56,17 @@ class Identity:
     cpe_product: str = ""   # NVD product token, "" when unknown
     source: str = "banner"  # "banner", "parentheses" or "nmap-service"
     note: str = ""          # set when nmap's label was misleading
+    filed_under: tuple[tuple[str, str], ...] = ()  # see _Rule.filed_under
 
     @property
     def known(self) -> bool:
         """True when we matched a program we can look flaws up for."""
         return bool(self.vendor and self.cpe_product)
+
+
+def misfiled_here(vendor: str, product: str) -> tuple[str, ...]:
+    """Names of programs whose flaws NVD files under this vendor/product."""
+    return tuple(r.name for r in _KNOWN if (vendor, product) in r.filed_under)
 
 
 def identify(service: Service) -> Identity:
@@ -87,6 +97,7 @@ def identify(service: Service) -> Identity:
                 cpe_product=rule.product,
                 source=source,
                 note=note,
+                filed_under=rule.filed_under,
             )
 
     # Nothing we recognise: keep nmap's own words so the output still reads,

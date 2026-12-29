@@ -94,6 +94,19 @@ class TestBaseline(unittest.TestCase):
         self.assertIn(21, ports)       # known: present even with no CVEs
         self.assertNotIn(9999, ports)  # unknown: skipped
 
+    def test_flaw_filed_under_a_neighbour_goes_to_its_own_program(self):
+        # NVD files distcc's CVE-2004-2687 under samba:samba
+        idents = identify_all(parse_scan(
+            "Nmap scan report for h\n"
+            "445/tcp  open netbios-ssn Samba smbd 3.0.20\n"
+            "3632/tcp open distccd     distccd v1 ((GNU) 4.2.4)\n"))
+        found = baseline(idents, fake_source({("samba", "samba"): [
+            Cve("CVE-2004-2687", 9.3, "HIGH", "distcc 2.x, as used in XCode"),
+            Cve("CVE-2007-2447", 6.0, "MEDIUM", "The MS-RPC functionality"),
+        ]}))
+        ids = {key[2]: [c.id for c in cves] for key, cves in found.items()}
+        self.assertEqual(ids, {445: ["CVE-2007-2447"], 3632: ["CVE-2004-2687"]})
+
     def test_naive_list_is_long_and_undifferentiated(self):
         # The whole point: it hands back everything, high and low together.
         many = [Cve(f"CVE-X-{i}", float(i % 11), "", "") for i in range(90)]

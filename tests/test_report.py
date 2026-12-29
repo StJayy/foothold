@@ -169,7 +169,7 @@ class TestRender(unittest.TestCase):
         key, ident = self._ident(25, "Exim", known=True, version="4.90")
         out = render({key: []}, {key: ident}, color=False)
         self.assertIn("25/tcp", out)
-        self.assertIn("nothing applicable found", out)
+        self.assertIn("no known flaw for this version", out)
 
     def test_legend_lists_all_three(self):
         text = legend(color=False)

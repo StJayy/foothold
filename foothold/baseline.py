@@ -21,7 +21,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .identify import Identity
+from .identify import Identity, misfiled_here
 from .match import VersionRange, parse_ranges
 from .nmap_parse import ServiceKey
 
@@ -133,6 +133,28 @@ def _score_key(c: Cve) -> float:
     return c.score if c.score is not None else -1.0
 
 
+def _is_about(cve: Cve, name: str) -> bool:
+    """Does the description open with this program's name?"""
+    return cve.description.lower().startswith(name.lower() + " ")
+
+
+def _cves_for(ident: Identity, source: CveSource) -> list[Cve]:
+    """The program's CVEs, with the ones NVD files under a neighbour put back.
+
+    A flaw filed under another product goes to the program its description
+    opens with, and only there: distcc's flaw belongs on the distcc port, not
+    on the Samba one.
+    """
+    strangers = misfiled_here(ident.vendor, ident.cpe_product)
+    cves = [c for c in source(ident.vendor, ident.cpe_product, ident.version)
+            if not any(_is_about(c, name) for name in strangers)]
+    have = {c.id for c in cves}
+    for vendor, product in ident.filed_under:
+        cves += [c for c in source(vendor, product, ident.version)
+                 if c.id not in have and _is_about(c, ident.product)]
+    return cves
+
+
 def baseline(identities: list[Identity],
              source: CveSource) -> dict[ServiceKey, list[Cve]]:
     """Every CVE for every known service, sorted by CVSS (highest first).
@@ -144,7 +166,7 @@ def baseline(identities: list[Identity],
     for ident in identities:
         if not ident.known:
             continue
-        cves = source(ident.vendor, ident.cpe_product, ident.version)
+        cves = _cves_for(ident, source)
         cves.sort(key=_score_key, reverse=True)
         result[ident.service.key] = cves
     return result

@@ -70,13 +70,17 @@ def _split_banner(banner: str) -> tuple[str, str, str]:
 
     Conservative on purpose: the version is the first digit-led token that
     follows at least one word. Anything before it is the product, anything
-    after it is extra info and is kept as-is.
+    after it is extra info and is kept as-is. A number inside parentheses is
+    about something else - "distccd v1 ((GNU) 4.2.4 ..." gives the compiler's
+    version - so the search stops at the first one.
     """
     banner = banner.strip()
     if not banner:
         return "", "", ""
     tokens = banner.split()
     for i in range(1, len(tokens)):
+        if tokens[i].startswith("("):
+            return " ".join(tokens[:i]), "", " ".join(tokens[i:])
         if _VERSION_TOKEN.match(tokens[i]):
             product = " ".join(tokens[:i])
             version = tokens[i]

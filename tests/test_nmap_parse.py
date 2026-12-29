@@ -43,6 +43,13 @@ class TestSplitBanner(unittest.TestCase):
         self.assertEqual(s.version, "18.1.37.13946")
         self.assertIn("PRTG", s.extrainfo)
 
+    def test_number_inside_parentheses_is_not_the_version(self):
+        # 4.2.4 is the GCC that built distcc, not distcc
+        s = self._one("distccd v1 ((GNU) 4.2.4 (Ubuntu 4.2.4-1ubuntu4))")
+        self.assertEqual(s.product, "distccd v1")
+        self.assertEqual(s.version, "")
+        self.assertIn("Ubuntu", s.extrainfo)
+
     def test_version_range(self):
         s = self._one("Samba smbd 3.X - 4.X (workgroup: WORKGROUP)")
         self.assertEqual(s.product, "Samba smbd")

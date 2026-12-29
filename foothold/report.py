@@ -149,7 +149,8 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
                 "2", color))
         if shown == 0 and hidden == 0:
             # known, but every flaw was ruled out (or NVD listed none)
-            lines.append("  " + _paint("nothing applicable found", "2", color))
+            lines.append("  " + _paint("no known flaw for this version",
+                                       "2", color))
     return "\n".join(lines)
 
 
