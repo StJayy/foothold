@@ -11,8 +11,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from foothold.match import (  # noqa: E402
-    Applicability, VersionRange, applicability, normalize_version,
-    parse_ranges, version_in_range,
+    Applicability, VersionRange, applicability, is_generic_version,
+    normalize_version, parse_ranges, version_in_range,
 )
 
 
@@ -80,6 +80,23 @@ class TestApplicability(unittest.TestCase):
     def test_affected_if_any_range_matches(self):
         ranges = [VersionRange(exact="1.2.27"), VersionRange(exact="4.7p1")]
         self.assertIs(applicability("4.7p1", ranges), Applicability.AFFECTED)
+
+    def test_generic_version_is_unknown_not_affected(self):
+        # 'Samba 3.X' is a whole release line: an open-ended "before 4.0.0"
+        # range would wrongly swallow it, so it must read UNKNOWN instead.
+        ranges = [VersionRange(end="4.0.0", end_inclusive=False)]
+        self.assertIs(applicability("3.X", ranges), Applicability.UNKNOWN)
+
+
+class TestGenericVersion(unittest.TestCase):
+    def test_wildcard_component_is_generic(self):
+        self.assertTrue(is_generic_version("3.X"))
+        self.assertTrue(is_generic_version("3.x"))
+        self.assertTrue(is_generic_version("3.X - 4.X"))  # banner range form
+
+    def test_concrete_versions_are_not_generic(self):
+        for v in ("2.3.4", "4.7p1", "3.0.20-Debian", "18.1.37.13946", ""):
+            self.assertFalse(is_generic_version(v), v)
 
 
 class TestParseRanges(unittest.TestCase):

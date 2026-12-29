@@ -50,6 +50,24 @@ class VersionRange:
     end_inclusive: bool = False
 
 
+# A version component that is a wildcard, e.g. the 'X' in nmap's "3.X": a
+# whole release line, not a point release.
+_WILDCARD_COMPONENT = re.compile(r"^[xX]+$")
+
+
+def is_generic_version(version: str) -> bool:
+    """True for a wildcarded version like '3.X' - a release line, not a point.
+
+    nmap reports a version range it couldn't pin down as '3.X' (or '3.X -
+    4.X'). We can't honestly say such a thing falls in a flaw's range, so it
+    must read UNKNOWN rather than be compared as if it were a real version.
+    """
+    v = normalize_version(version)
+    if not v:
+        return False
+    return any(_WILDCARD_COMPONENT.match(part) for part in v.split("."))
+
+
 def normalize_version(version: str) -> str:
     """Trim a banner/CPE version to the upstream number to compare.
 
@@ -101,6 +119,9 @@ def version_in_range(version: str, r: VersionRange) -> bool:
 
 def applicability(version: str, ranges: list[VersionRange]) -> Applicability:
     """Does ``version`` fall in any affected range?"""
+    if is_generic_version(version):
+        # a release line like '3.X': we can't place it, so don't guess
+        return Applicability.UNKNOWN
     if not ranges:
         # NVD tied the flaw to this product but pinned no version of it
         return Applicability.UNKNOWN
