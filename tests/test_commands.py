@@ -17,9 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from foothold import (  # noqa: E402
     baseline, identify, nmap_parse, rank, report, screen,
 )
+from foothold.feeds import FeedStore  # noqa: E402
 from foothold.match import VersionRange  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap")
+FEED_DIR = os.path.join(os.path.dirname(__file__), "fixtures", "feeds")
 
 
 def _fake_nvd(*_args, **_kwargs):
@@ -31,10 +33,16 @@ def _fake_nvd(*_args, **_kwargs):
     return source
 
 
+def _fixture_feeds():
+    return FeedStore(FEED_DIR)
+
+
 def run(module, *args):
     """Run a module's command line; returns (exit code, stdout, stderr)."""
     out, err = io.StringIO(), io.StringIO()
     with mock.patch.object(baseline, "nvd_source", _fake_nvd), \
+            mock.patch.object(rank, "FeedStore", _fixture_feeds), \
+            mock.patch.object(report, "FeedStore", _fixture_feeds), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = module._main(["prog", *args])
     return code, out.getvalue(), err.getvalue()
