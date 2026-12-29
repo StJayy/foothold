@@ -85,5 +85,36 @@ class TestParseScan(unittest.TestCase):
         self.assertEqual(parse_scan(""), [])
 
 
+class TestMultiHost(unittest.TestCase):
+    # one scan file, two hosts, both with port 80 - these must not merge
+    SCAN = (
+        "Nmap scan report for 10.0.0.1\n"
+        "PORT   STATE SERVICE VERSION\n"
+        "80/tcp open  http    Apache httpd 2.4.49\n"
+        "22/tcp open  ssh     OpenSSH 7.6\n"
+        "Nmap scan report for 10.0.0.2\n"
+        "PORT   STATE SERVICE VERSION\n"
+        "80/tcp open  http    nginx 1.18.0\n"
+    )
+
+    def setUp(self):
+        self.services = parse_scan(self.SCAN)
+
+    def test_host_is_captured(self):
+        self.assertEqual({s.host for s in self.services},
+                         {"10.0.0.1", "10.0.0.2"})
+
+    def test_same_port_on_two_hosts_stays_distinct(self):
+        port80 = [s for s in self.services if s.port == 80]
+        self.assertEqual(len(port80), 2)
+        # keyed by port alone they collapse to one; host+proto+port keeps both
+        self.assertEqual(len({s.port for s in port80}), 1)
+        self.assertEqual(len({s.key for s in port80}), 2)
+
+    def test_host_empty_before_any_report_line(self):
+        svc = parse_scan("80/tcp open http Apache httpd 2.4.49")
+        self.assertEqual(svc[0].host, "")
+
+
 if __name__ == "__main__":
     unittest.main()

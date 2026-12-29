@@ -130,7 +130,7 @@ def _main(argv: list[str]) -> int:
               f"run 'python -m foothold.feeds --download'", file=sys.stderr)
 
     idents = identify_all(parse_file(argv[1]))
-    by_port = {i.service.port: i for i in idents}
+    by_key = {i.service.key: i for i in idents}
     try:
         plain = baseline(idents, nvd_source())
     except Exception as exc:
@@ -138,10 +138,12 @@ def _main(argv: list[str]) -> int:
         return 1
     ranked = rank(screen(idents, plain), store)
 
-    for port in sorted(ranked):
-        ident = by_port[port]
+    for key in sorted(ranked):
+        ident = by_key[key]
+        s = ident.service
+        host = f"{s.host}  " if s.host else ""
         ver = f" {ident.version}" if ident.version else ""
-        print(f"\n{port}/tcp  {ident.product}{ver}")
+        print(f"\n{host}{s.port}/{s.proto}  {ident.product}{ver}")
         for rf in ranked[port][:5]:
             score = rf.cve.score if rf.cve.score is not None else "?"
             why = "; ".join(rf.reasons) if rf.reasons else "no exploit evidence"

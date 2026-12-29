@@ -37,6 +37,8 @@ class TestQueryVersion(unittest.TestCase):
 class TestBaseline(unittest.TestCase):
     def setUp(self):
         self.idents = identify_all(parse_file(FIXTURE))
+        # baseline keys by (host, proto, port); map the ports we assert on
+        self.k = {i.service.port: i.service.key for i in self.idents}
 
     def test_lists_cves_for_known_services(self):
         table = {
@@ -47,8 +49,8 @@ class TestBaseline(unittest.TestCase):
             ("samba", "samba"): [Cve("CVE-2007-2447", 6.0, "MEDIUM", "usermap")],
         }
         found = baseline(self.idents, fake_source(table))
-        self.assertEqual(len(found[21]), 2)      # vsftpd
-        self.assertEqual(len(found[445]), 1)     # Samba
+        self.assertEqual(len(found[self.k[21]]), 2)      # vsftpd
+        self.assertEqual(len(found[self.k[445]]), 1)     # Samba
 
     def test_sorted_by_cvss_desc(self):
         table = {("vsftpd_project", "vsftpd"): [
@@ -57,21 +59,21 @@ class TestBaseline(unittest.TestCase):
             Cve("CVE-C", None, "", ""),
         ]}
         found = baseline(self.idents, fake_source(table))
-        ids = [c.id for c in found[21]]
+        ids = [c.id for c in found[self.k[21]]]
         self.assertEqual(ids, ["CVE-B", "CVE-A", "CVE-C"])
 
     def test_unknown_services_skipped(self):
         # 3306 is closed/mysql (unknown) and must not appear.
         found = baseline(self.idents, fake_source({}))
-        self.assertNotIn(3306, found)
+        self.assertNotIn(self.k[3306], found)
         # Known services appear even with an empty CVE list.
-        self.assertIn(21, found)
+        self.assertIn(self.k[21], found)
 
     def test_naive_list_is_long_and_undifferentiated(self):
         # The whole point: it hands back everything, high and low together.
         many = [Cve(f"CVE-X-{i}", float(i % 11), "", "") for i in range(90)]
         found = baseline(self.idents, fake_source({("samba", "samba"): many}))
-        self.assertEqual(len(found[445]), 90)
+        self.assertEqual(len(found[self.k[445]]), 90)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ from typing import Callable
 
 from .identify import Identity
 from .match import VersionRange, parse_ranges
+from .nmap_parse import ServiceKey
 
 NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
@@ -118,19 +119,20 @@ def _score_key(c: Cve) -> float:
     return c.score if c.score is not None else -1.0
 
 
-def baseline(identities: list[Identity], source: CveSource) -> dict[int, list[Cve]]:
+def baseline(identities: list[Identity],
+             source: CveSource) -> dict[ServiceKey, list[Cve]]:
     """Every CVE for every known service, sorted by CVSS (highest first).
 
-    Unknown services are skipped: with no vendor/product there is nothing to
-    look up.
+    Keyed by (host, proto, port) so two hosts in one scan never merge. Unknown
+    services are skipped: with no vendor/product there is nothing to look up.
     """
-    result: dict[int, list[Cve]] = {}
+    result: dict[ServiceKey, list[Cve]] = {}
     for ident in identities:
         if not ident.known:
             continue
         cves = source(ident.vendor, ident.cpe_product, ident.version)
         cves.sort(key=_score_key, reverse=True)
-        result[ident.service.port] = cves
+        result[ident.service.key] = cves
     return result
 
 
@@ -143,17 +145,20 @@ def _main(argv: list[str]) -> int:
         print("usage: python -m foothold.baseline <scan.nmap>", file=sys.stderr)
         return 2
     idents = identify_all(parse_file(argv[1]))
-    by_port = {i.service.port: i for i in idents}
+    by_key = {i.service.key: i for i in idents}
     try:
         found = baseline(idents, nvd_source())
     except Exception as exc:  # network/NVD trouble: say so plainly
         print(f"could not reach NVD: {exc}", file=sys.stderr)
         return 1
 
-    for port, cves in found.items():
-        ident = by_port[port]
+    for key, cves in found.items():
+        ident = by_key[key]
+        s = ident.service
+        host = f"{s.host}  " if s.host else ""
         ver = f" {ident.version}" if ident.version else ""
-        print(f"\n{port}/tcp  {ident.product}{ver}  -  {len(cves)} known CVEs")
+        print(f"\n{host}{s.port}/{s.proto}  {ident.product}{ver}"
+              f"  -  {len(cves)} known CVEs")
         for c in cves[:5]:
             score = c.score if c.score is not None else "?"
             print(f"    {c.id}  CVSS {score}  {c.severity}")

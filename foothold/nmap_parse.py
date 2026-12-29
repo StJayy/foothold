@@ -23,6 +23,11 @@ _PORT_LINE = re.compile(
     r"(?:\s+(?P<banner>.*\S))?\s*$"
 )
 
+# "Nmap scan report for 10.0.0.5" or "... for name (10.0.0.5)". One scan file
+# can hold several of these, each followed by that host's ports. Kept verbatim
+# (name and/or IP) so the output can name the host a port belongs to.
+_HOST_LINE = re.compile(r"^Nmap scan report for (?P<host>.+?)\s*$")
+
 # A version token starts with a digit: "2.3.4", "4.7p1", "18.1.37.13946",
 # "3.X". A product name ("Samba", "OpenSSH") never does.
 _VERSION_TOKEN = re.compile(r"^\d[\w.\-]*$")
@@ -40,9 +45,23 @@ class Service:
     product: str = ""       # best-effort product name from the banner
     version: str = ""       # best-effort version string from the banner
     extrainfo: str = ""     # whatever trails the version (incl. parentheses)
+    host: str = ""          # the scanned host this port belongs to
+
+    @property
+    def key(self) -> "ServiceKey":
+        """What makes a port unique across a whole scan: host, protocol, port.
+
+        Keying results by port alone merges two hosts that share a port (and
+        tcp/80 with udp/80); this keeps them apart.
+        """
+        return (self.host, self.proto, self.port)
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+# (host, protocol, port) - how every later step joins results back to a port.
+ServiceKey = tuple[str, str, int]
 
 
 def _split_banner(banner: str) -> tuple[str, str, str]:
@@ -69,10 +88,16 @@ def _split_banner(banner: str) -> tuple[str, str, str]:
 def parse_scan(text: str) -> list[Service]:
     """Parse the text of an nmap normal-output scan into services."""
     services: list[Service] = []
+    host = ""  # updated by each "Nmap scan report for ..." line we pass
     for line in text.splitlines():
+        line = line.rstrip()
+        hm = _HOST_LINE.match(line)
+        if hm:
+            host = hm.group("host")
+            continue
         # Script output is indented with "|"; the table header and other
         # prose never match the port pattern, so they fall away here.
-        m = _PORT_LINE.match(line.rstrip())
+        m = _PORT_LINE.match(line)
         if not m:
             continue
         banner = (m.group("banner") or "").strip()
@@ -87,6 +112,7 @@ def parse_scan(text: str) -> list[Service]:
                 product=product,
                 version=version,
                 extrainfo=extrainfo,
+                host=host,
             )
         )
     return services
@@ -102,9 +128,13 @@ def _main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: python -m foothold.nmap_parse <scan.nmap>", file=sys.stderr)
         return 2
+    last_host = None
     for s in parse_file(argv[1]):
+        if s.host and s.host != last_host:
+            print(f"\n{s.host}")
+            last_host = s.host
         ver = f" {s.version}" if s.version else ""
-        print(f"{s.port}/{s.proto:<3} {s.state:<12} {s.product}{ver}")
+        print(f"  {s.port}/{s.proto:<3} {s.state:<12} {s.product}{ver}")
     return 0
 
 

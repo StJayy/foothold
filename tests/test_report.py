@@ -103,31 +103,41 @@ class TestColorPlumbing(unittest.TestCase):
 
 
 class TestRender(unittest.TestCase):
+    KEY = ("10.0.0.5", "tcp", 445)
+
     def _idents(self):
         class I:
             class service:
+                host = "10.0.0.5"
+                proto = "tcp"
                 port = 445
             product = "Samba"
             version = "3.0.20"
-        return {445: I}
+        return {self.KEY: I}
 
     def test_no_color_output_has_no_escapes(self):
         green = _rf(msf=[_module(post_auth=False)], score=90)
-        out = render({445: [green]}, self._idents(), color=False)
+        out = render({self.KEY: [green]}, self._idents(), color=False)
         self.assertNotIn("\033", out)
         self.assertIn("exploitable", out)
         self.assertIn("CVE-0000-0001", out)
 
+    def test_host_is_shown(self):
+        green = _rf(msf=[_module(post_auth=False)], score=90)
+        out = render({self.KEY: [green]}, self._idents(), color=False)
+        self.assertIn("10.0.0.5", out)
+        self.assertIn("445/tcp", out)
+
     def test_red_findings_are_folded_into_a_count(self):
         red1, red2 = _rf(score=1), _rf(score=2)
-        out = render({445: [red1, red2]}, self._idents(), color=False)
+        out = render({self.KEY: [red1, red2]}, self._idents(), color=False)
         self.assertIn("2 more with no public exploit (folded)", out)
 
     def test_greens_sort_above_yellows(self):
         green = _rf(msf=[_module(post_auth=False)], score=10)   # low score
         yellow = _rf(kev=KevEntry("CVE-0000-0001", "2022-01-01", False),
                      score=99)                                  # high score
-        out = render({445: [yellow, green]}, self._idents(), color=False)
+        out = render({self.KEY: [yellow, green]}, self._idents(), color=False)
         # despite its lower score, the green (no-login exploit) is listed first
         self.assertLess(out.index("exploitable"), out.index("to evaluate"))
 

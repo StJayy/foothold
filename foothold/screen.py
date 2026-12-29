@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from .baseline import Cve
 from .identify import Identity
 from .match import Applicability, applicability
+from .nmap_parse import ServiceKey
 
 
 @dataclass
@@ -26,18 +27,18 @@ class Finding:
 
 
 def screen(identities: list[Identity],
-           by_port: dict[int, list[Cve]]) -> dict[int, list[Finding]]:
+           by_key: dict[ServiceKey, list[Cve]]) -> dict[ServiceKey, list[Finding]]:
     """Version-check each service's CVEs, dropping the ones that don't apply."""
-    ident_by_port = {i.service.port: i for i in identities}
-    result: dict[int, list[Finding]] = {}
-    for port, cves in by_port.items():
-        version = ident_by_port[port].version
+    ident_by_key = {i.service.key: i for i in identities}
+    result: dict[ServiceKey, list[Finding]] = {}
+    for key, cves in by_key.items():
+        version = ident_by_key[key].version
         kept = [
             Finding(c, a)
             for c in cves
             if (a := applicability(version, c.ranges)) is not Applicability.NOT_AFFECTED
         ]
-        result[port] = kept
+        result[key] = kept
     return result
 
 
@@ -51,7 +52,7 @@ def _main(argv: list[str]) -> int:
         print("usage: python -m foothold.screen <scan.nmap>", file=sys.stderr)
         return 2
     idents = identify_all(parse_file(argv[1]))
-    by_port = {i.service.port: i for i in idents}
+    by_key = {i.service.key: i for i in idents}
     try:
         plain = baseline(idents, nvd_source())
     except Exception as exc:
@@ -59,15 +60,17 @@ def _main(argv: list[str]) -> int:
         return 1
 
     kept = screen(idents, plain)
-    for port, findings in kept.items():
-        ident = by_port[port]
+    for key, findings in kept.items():
+        ident = by_key[key]
+        s = ident.service
+        host = f"{s.host}  " if s.host else ""
         ver = f" {ident.version}" if ident.version else ""
-        before = len(plain[port])
+        before = len(plain[key])
         affected = sum(1 for f in findings
                        if f.applicability is Applicability.AFFECTED)
         unknown = sum(1 for f in findings
                       if f.applicability is Applicability.UNKNOWN)
-        print(f"\n{port}/tcp  {ident.product}{ver}")
+        print(f"\n{host}{s.port}/{s.proto}  {ident.product}{ver}")
         print(f"    plain list: {before}  ->  kept {len(findings)} "
               f"({affected} affected, {unknown} unknown, "
               f"{before - len(findings)} dropped)")

@@ -95,17 +95,28 @@ def _paint(text: str, code: str, on: bool) -> str:
 
 # --- rendering -------------------------------------------------------------
 
-def render(ranked_by_port: dict[int, list[RankedFinding]],
-           idents_by_port: dict, color: bool) -> str:
-    """The grouped, coloured 'where do I start' view, as one string."""
+def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
+    """The grouped, coloured 'where do I start' view, as one string.
+
+    Grouped by host (when the scan named one) and then by port, so two hosts
+    in one scan read as two sections instead of merging.
+    """
     lines: list[str] = []
-    for port in sorted(ranked_by_port):
-        ident = idents_by_port[port]
+    last_host = None
+    for key in sorted(ranked_by_key):
+        ident = idents_by_key[key]
+        svc = ident.service
+        if svc.host != last_host:
+            if svc.host:
+                lines.append("")
+                lines.append(_paint(svc.host, "1", color))
+            last_host = svc.host
         ver = f" {ident.version}" if ident.version else ""
         lines.append("")
-        lines.append(_paint(f"{port}/tcp  {ident.product}{ver}", "1", color))
+        lines.append(_paint(f"{svc.port}/{svc.proto}  {ident.product}{ver}",
+                            "1", color))
 
-        rfs = sorted(ranked_by_port[port],
+        rfs = sorted(ranked_by_key[key],
                      key=lambda r: (_ORDER[verdict(r)], -r.score))
         hidden = 0
         for rf in rfs:
@@ -162,7 +173,7 @@ def _main(argv: list[str]) -> int:
               f"run 'python -m foothold.feeds --download'", file=sys.stderr)
 
     idents = identify_all(parse_file(ns.scan))
-    idents_by_port = {i.service.port: i for i in idents}
+    idents_by_key = {i.service.key: i for i in idents}
     try:
         plain = baseline(idents, nvd_source())
     except Exception as exc:
@@ -170,7 +181,7 @@ def _main(argv: list[str]) -> int:
         return 1
 
     ranked = rank(screen(idents, plain), store)
-    print(render(ranked, idents_by_port, color))
+    print(render(ranked, idents_by_key, color))
     print("\n" + legend(color))
     return 0
 
