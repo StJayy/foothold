@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from foothold.nmap_parse import parse_file, parse_scan  # noqa: E402
 from foothold.identify import identify_all  # noqa: E402
-from foothold.baseline import baseline, Cve, _paginate  # noqa: E402
+from foothold.baseline import baseline, Cve, _paginate, _parse_nvd  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sample_scan.nmap")
 
@@ -53,6 +53,20 @@ class TestPaginate(unittest.TestCase):
         def fetch(start):
             return {"totalResults": 0, "resultsPerPage": 0, "vulnerabilities": []}
         self.assertEqual(_paginate(fetch), [])
+
+
+class TestParseNvd(unittest.TestCase):
+    def test_reads_attack_vector(self):
+        cvss = {"baseScore": 7.8, "baseSeverity": "HIGH", "attackVector": "LOCAL"}
+        cve_obj = {
+            "id": "CVE-L",
+            "descriptions": [{"lang": "en", "value": "a local flaw"}],
+            "metrics": {"cvssMetricV31": [{"cvssData": cvss}]},
+            "configurations": [],
+        }
+        payload = {"vulnerabilities": [{"cve": cve_obj}]}
+        cve = _parse_nvd(payload, "apache", "http_server")[0]
+        self.assertEqual(cve.attack_vector, "LOCAL")
 
 
 class TestBaseline(unittest.TestCase):

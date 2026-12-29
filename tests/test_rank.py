@@ -61,6 +61,18 @@ class TestScoreFinding(unittest.TestCase):
         self.assertGreater(affected, unknown[0])
         self.assertIn("version not confirmed", unknown[1])
 
+    def test_local_flaw_is_penalised_and_flagged(self):
+        # a local privilege escalation is not a way IN: it must score below the
+        # same flaw reachable over the network, and say why.
+        remote = finding("CVE-X")
+        local = finding("CVE-Y")
+        local.cve.attack_vector = "LOCAL"
+        ev = Evidence("CVE", msf_modules=[msf(600, post_auth=False)])
+        s_remote = score_finding(remote, ev)[0]
+        s_local, reasons = score_finding(local, ev)
+        self.assertLess(s_local, s_remote)
+        self.assertTrue(any("local" in r.lower() for r in reasons))
+
     def test_no_evidence_scores_near_zero(self):
         score, reasons = score_finding(finding("CVE-X", cvss=0.0), Evidence("CVE-X"))
         self.assertEqual(reasons, [])

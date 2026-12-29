@@ -30,6 +30,19 @@ class TestVerdict(unittest.TestCase):
         rf = _rf(msf=[_module(post_auth=False)])
         self.assertIs(verdict(rf), Verdict.EXPLOITABLE)
 
+    def test_local_flaw_is_never_green(self):
+        # a no-login exploit would normally be green, but a local privesc
+        # needs you already on the box: not a way in
+        rf = _rf(msf=[_module(post_auth=False)])
+        rf.finding.cve.attack_vector = "LOCAL"
+        self.assertIsNot(verdict(rf), Verdict.EXPLOITABLE)
+        self.assertIs(verdict(rf), Verdict.EVALUATE)  # still has evidence
+
+    def test_local_flaw_without_evidence_folds(self):
+        rf = _rf(cvss=7.8)
+        rf.finding.cve.attack_vector = "LOCAL"
+        self.assertIs(verdict(rf), Verdict.NO_FOOTHOLD)
+
     def test_exploit_that_needs_login_is_yellow(self):
         rf = _rf(msf=[_module(post_auth=True)])
         self.assertIs(verdict(rf), Verdict.EVALUATE)

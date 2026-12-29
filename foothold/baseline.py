@@ -35,6 +35,7 @@ class Cve:
     severity: str             # LOW/MEDIUM/HIGH/CRITICAL, "" if none
     description: str
     ranges: list[VersionRange] = field(default_factory=list)  # affected versions
+    attack_vector: str = ""   # NETWORK/ADJACENT_NETWORK/LOCAL/PHYSICAL, "" if none
 
 
 # (vendor, product, version) -> list of CVEs. version may be "".
@@ -72,17 +73,19 @@ def _parse_nvd(payload: dict, vendor: str, product: str) -> list[Cve]:
             if d.get("lang") == "en":
                 desc = d.get("value", "")
                 break
-        score, severity = None, ""
+        score, severity, attack_vector = None, "", ""
         metrics = cve.get("metrics", {})
         for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
             if metrics.get(key):
                 data = metrics[key][0]["cvssData"]
                 score = data.get("baseScore")
                 severity = data.get("baseSeverity") or metrics[key][0].get("baseSeverity", "")
+                # v3.x calls it attackVector; v2 calls it accessVector
+                attack_vector = data.get("attackVector") or data.get("accessVector") or ""
                 break
         ranges = parse_ranges(cve.get("configurations", []), vendor, product)
         out.append(Cve(id=cid, score=score, severity=severity,
-                       description=desc, ranges=ranges))
+                       description=desc, ranges=ranges, attack_vector=attack_vector))
     return out
 
 

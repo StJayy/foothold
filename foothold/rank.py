@@ -49,6 +49,12 @@ def _best_exploit_module(ev: Evidence) -> MsfModule | None:
     return max(exploits, key=lambda m: m.rank, default=None)
 
 
+def is_local(cve) -> bool:
+    """True when the flaw needs local access - a privilege escalation, not a
+    remote way in. NVD's attack vector says so (LOCAL / PHYSICAL)."""
+    return (getattr(cve, "attack_vector", "") or "").upper() in {"LOCAL", "PHYSICAL"}
+
+
 def score_finding(finding: Finding, ev: Evidence) -> tuple[float, list[str]]:
     """Score one flaw as a starting point, with the reasons behind it."""
     score = 0.0
@@ -82,6 +88,11 @@ def score_finding(finding: Finding, ev: Evidence) -> tuple[float, list[str]]:
         score += ev.epss * 20.0
         if ev.epss >= 0.5:
             reasons.append(f"EPSS {ev.epss:.0%}")
+
+    if is_local(finding.cve):
+        # needs you already on the box: a step after the foothold, not one
+        score -= 30.0
+        reasons.append("local only (privilege escalation)")
 
     if finding.applicability is Applicability.UNKNOWN:
         score -= 10.0
