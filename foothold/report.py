@@ -41,6 +41,9 @@ _COLOR = {
     Verdict.EVALUATE: "33",      # yellow
     Verdict.NO_FOOTHOLD: "31",   # red
 }
+# yellow flaws listed per port before the rest become a count: past the first
+# few they are weak leads, and a service with no version can have dozens
+_TOP = 5
 _NOT_CHECKED = "36"              # cyan: a service we didn't recognise, not a verdict
 
 
@@ -96,11 +99,13 @@ def _paint(text: str, code: str, on: bool) -> str:
 
 # --- rendering -------------------------------------------------------------
 
-def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
+def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
+           show_all: bool = False) -> str:
     """The grouped, coloured 'where do I start' view, as one string.
 
     Grouped by host (when the scan named one) and then by port, so two hosts
-    in one scan read as two sections instead of merging.
+    in one scan read as two sections instead of merging. Every green flaw is
+    listed; yellow ones stop at the best few unless ``show_all``.
     """
     lines: list[str] = []
     last_host = None
@@ -134,13 +139,17 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
 
         rfs = sorted(ranked_by_key.get(key, []),
                      key=lambda r: (_ORDER[verdict(r)], -r.score))
-        shown = hidden = 0
+        shown = hidden = yellow = 0
         for rf in rfs:
             v = verdict(rf)
             if v is Verdict.NO_FOOTHOLD:
                 hidden += 1
                 continue
             shown += 1
+            if v is Verdict.EVALUATE:
+                yellow += 1
+                if yellow > _TOP and not show_all:
+                    continue
             dot = _paint("*", _COLOR[v], color)
             label = _paint(v.value, _COLOR[v], color)
             cvss = rf.cve.score if rf.cve.score is not None else "?"
@@ -148,6 +157,11 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
                          f"[{label}]  score {rf.score:.1f}")
             why = "; ".join(rf.reasons) or "no exploit evidence"
             lines.append("      " + _paint(why, "2", color))
+        if yellow > _TOP and not show_all:
+            dot = _paint("*", _COLOR[Verdict.EVALUATE], color)
+            lines.append(_paint(
+                f"  {dot} {yellow - _TOP} more to evaluate (--all lists them)",
+                "2", color))
         if hidden:
             dot = _paint("*", _COLOR[Verdict.NO_FOOTHOLD], color)
             lines.append(_paint(
@@ -183,6 +197,9 @@ def _main(argv: list[str]) -> int:
                         default="auto", help="when to colour the output")
     parser.add_argument("--no-color", action="store_true",
                         help="never colour the output (same as --color never)")
+    parser.add_argument("--all", action="store_true",
+                        help="list every flaw worth evaluating, not just "
+                             f"the best {_TOP} per port")
     ns = parser.parse_args(argv[1:])
     override = "never" if ns.no_color else ns.color
 
@@ -203,7 +220,7 @@ def _main(argv: list[str]) -> int:
         return 1
 
     ranked = rank(screen(idents, plain), store)
-    print(render(ranked, idents_by_key, color))
+    print(render(ranked, idents_by_key, color, show_all=ns.all))
     print("\n" + legend(color))
     return 0
 

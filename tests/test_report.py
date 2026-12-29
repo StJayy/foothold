@@ -152,6 +152,21 @@ class TestRender(unittest.TestCase):
         out = render({self.KEY: [red1, red2]}, self._idents(), color=False)
         self.assertIn("2 more with no public exploit (folded)", out)
 
+    def test_long_yellow_list_is_cut_but_greens_never_are(self):
+        greens = [_rf(msf=[_module(post_auth=False)], score=90)] * 7
+        yellows = [_rf(exploitdb=["1"], score=s) for s in range(12)]
+        found = {self.KEY: greens + yellows}
+        out = render(found, self._idents(), color=False)
+        self.assertEqual(out.count("[exploitable]"), 7)
+        self.assertEqual(out.count("[to evaluate]"), 5)
+        self.assertIn("7 more to evaluate", out)
+        self.assertIn("score 11.0", out)        # the best ones are kept
+        self.assertNotIn("score 6.0", out)
+
+        full = render(found, self._idents(), color=False, show_all=True)
+        self.assertEqual(full.count("[to evaluate]"), 12)
+        self.assertNotIn("more to evaluate", full)
+
     def test_greens_sort_above_yellows(self):
         green = _rf(msf=[_module(post_auth=False)], score=10)   # low score
         yellow = _rf(kev=KevEntry("CVE-0000-0001", "2022-01-01", False),
