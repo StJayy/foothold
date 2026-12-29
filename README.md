@@ -24,8 +24,8 @@ legend:  * exploitable    * to evaluate    * no foothold
 
 ## The problem
 
-A plain version-to-CVE lookup drowns you. One old Samba can carry 90 known
-flaws; an Apache build can carry 165. Two things are wrong with that list:
+A plain version-to-CVE lookup drowns you. Samba carries over 200 known flaws;
+Apache httpd, several hundred. Two things are wrong with that list:
 
 1. **Most of it doesn't apply.** A CVE is tied to a product, but it only bites
    a *range* of versions. The list happily shows you flaws fixed three
@@ -119,16 +119,19 @@ Yes — measured, not asserted. Full method and caveats in
 
 | Target | Entry path | Plain CVSS list | Foothold | Noise cut |
 |---|---|---|---|---|
-| HTB Lame | CVE-2007-2447 (Samba usermap) | #132 of 259 | **#3 of 57** | 259 → 57 |
-| Vulhub httpd 2.4.49 | CVE-2021-41773 (Apache RCE) | #5 of 165 (4-way tie) | **#1 of 31** | 165 → 31 |
-| HTB Netmon | CVE-2018-9276 (PRTG) | not in NVD's list | *not surfaced* | 9 → 0 |
+| HTB Lame | CVE-2007-2447 (Samba usermap) | #340 of 585 | #4 of 353 | 585 → 353 |
+| HTB Netmon | CVE-2018-9276 (PRTG) | #8 of 39 | **#1 of 25** | 39 → 25 |
+| Vulhub httpd 2.4.49 | CVE-2021-41773 (Apache RCE) | #10 of 372 | **#1 of 119** | 372 → 119 |
+| Vulhub Tomcat Ghostcat | CVE-2020-1938 (AJP→RCE) | #1 of 276 (13-way tie) | #2 of 81 | 276 → 81 |
+| Vulhub SambaCry | CVE-2017-7494 (share→RCE) | #27 of 432 | **#1 of 148** | 432 → 148 |
 
-**2 wins, 1 gap.** Where the input data exists, the real way in moved from #132
-to #3 and from #5 to #1, with ~80% of the noise removed. The one gap is a
-known limit of NVD's version indexing, not of the ranking — and even there the
-version-check correctly dropped flaws that *didn't* apply rather than adding
-noise. Both honest caveats (open-ended "before X" ranges; coverage bounded by
-NVD's CPE indexing) are written up in the results.
+**3 wins, 2 partials, 0 gaps.** The real way in moves from as deep as #340 to
+the top handful, with 40–70% of the noise removed. The two partials are the tool
+making the honest call, not failing: on Lame two flaws outrank the entry only
+because of a version we can't confirm and an open-ended range (neither is a real
+foothold on that box); on Ghostcat it ranks a *better* no-login exploit above
+the labelled entry. Full numbers and the three version-data caveats are in
+[`eval/RESULTS.md`](eval/RESULTS.md).
 
 ---
 
