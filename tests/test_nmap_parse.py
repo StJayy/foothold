@@ -133,6 +133,13 @@ class TestMultiHost(unittest.TestCase):
         self.assertEqual(len({s.port for s in port80}), 1)
         self.assertEqual(len({s.key for s in port80}), 2)
 
+    def test_address_that_resolves_to_itself_is_shown_once(self):
+        def host(line):
+            return parse_scan(f"Nmap scan report for {line}\n"
+                              "23/tcp open telnet Linux telnetd\n")[0].host
+        self.assertEqual(host("10.129.34.248 (10.129.34.248)"), "10.129.34.248")
+        self.assertEqual(host("router (192.168.1.1)"), "router (192.168.1.1)")
+
     def test_host_empty_before_any_report_line(self):
         svc = parse_scan("80/tcp open http Apache httpd 2.4.49")
         self.assertEqual(svc[0].host, "")

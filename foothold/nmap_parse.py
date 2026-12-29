@@ -100,6 +100,9 @@ def parse_scan(text: str) -> list[Service]:
         hm = _HOST_LINE.match(line)
         if hm:
             host = hm.group("host")
+            name, _, address = host.partition(" ")
+            if address == f"({name})":
+                host = name     # an address that resolves to itself
             continue
         # Script output is indented with "|"; the table header and other
         # prose never match the port pattern, so they fall away here.
