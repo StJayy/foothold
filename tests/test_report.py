@@ -239,6 +239,17 @@ class TestRender(unittest.TestCase):
         self.assertIn("nothing was checked", out)
         self.assertNotIn("no flaw", out)
 
+    def test_missing_feeds_are_not_read_as_no_exploit(self):
+        ranked, idents = self._scan(("h", 80, "Apache httpd", [_rf()]))
+        missing = ["exploitdb", "metasploit"]
+        out = (start_here(ranked, idents, False, missing)
+               + render(ranked, idents, False, missing=missing))
+        self.assertIn("incomplete", out)
+        self.assertIn("exploitdb, metasploit", out)
+        self.assertIn("exploits not checked", out)
+        self.assertNotIn("no flaw", out)
+        self.assertNotIn("no public exploit", out)
+
     def test_legend_lists_all_three(self):
         text = legend(color=False)
         for v in Verdict:

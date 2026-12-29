@@ -105,11 +105,13 @@ def _best_first(rf: RankedFinding):
     return (_ORDER[verdict(rf)], -rf.score)
 
 
-def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
+def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool,
+               missing: list[str] | None = None) -> str:
     """The short answer: the best flaw of the few most promising ports.
 
     One line per port, so it reads as different doors to try rather than
-    several flaws behind the same one.
+    several flaws behind the same one. ``missing`` names the feeds that aren't
+    downloaded: without them "no public exploit" would be a guess.
     """
     best = []
     for key, rfs in ranked_by_key.items():
@@ -119,12 +121,20 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
     best.sort(key=lambda pair: (_best_first(pair[1]), pair[0]))
 
     lines = [_paint("start here", "1", color)]
+    if missing:
+        lines.append("  " + _paint(
+            f"incomplete: exploit data not downloaded ({', '.join(missing)})",
+            _COLOR[Verdict.EVALUATE], color))
+        lines.append("  run 'python -m foothold.feeds --download', then try "
+                     "again")
     if not any(i.known for i in idents_by_key.values()):
         lines.append("  no program recognised on the open ports: nothing was "
                      "checked, look at them by hand")
         return "\n".join(lines)
     if not best:
-        lines.append("  no flaw with a public exploit in the programs checked")
+        if not missing:
+            lines.append("  no flaw with a public exploit in the programs "
+                         "checked")
         return "\n".join(lines)
 
     several_hosts = len({key[0] for key in idents_by_key}) > 1
@@ -143,7 +153,7 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
 
 
 def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
-           show_all: bool = False) -> str:
+           show_all: bool = False, missing: list[str] | None = None) -> str:
     """The grouped, coloured 'where do I start' view, as one string.
 
     Grouped by host (when the scan named one) and then by port, so two hosts
@@ -206,8 +216,10 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
                 "2", color))
         if hidden:
             dot = _paint("*", _COLOR[Verdict.NO_FOOTHOLD], color)
+            what = ("exploits not checked" if missing
+                    else "with no public exploit")
             lines.append(_paint(
-                f"  {dot} {hidden} more with no public exploit (folded)",
+                f"  {dot} {hidden} more {what} (folded)",
                 "2", color))
         if shown == 0 and hidden == 0:
             # known, but every flaw was ruled out (or NVD listed none)
@@ -260,8 +272,9 @@ def _main(argv: list[str]) -> int:
     color = use_color(sys.stdout, override)
 
     store = FeedStore()
-    if store.missing():
-        print(f"note: feeds not downloaded ({', '.join(store.missing())}); "
+    missing = store.missing()
+    if missing:
+        print(f"note: feeds not downloaded ({', '.join(missing)}); "
               f"run 'python -m foothold.feeds --download'", file=sys.stderr)
 
     if ns.target:
@@ -301,8 +314,9 @@ def _main(argv: list[str]) -> int:
         return 1
 
     ranked = rank(screen(idents, plain), store)
-    print(start_here(ranked, idents_by_key, color))
-    print(render(ranked, idents_by_key, color, show_all=ns.all))
+    print(start_here(ranked, idents_by_key, color, missing))
+    print(render(ranked, idents_by_key, color, show_all=ns.all,
+                 missing=missing))
     print("\n" + legend(color))
     return 0
 
