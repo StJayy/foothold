@@ -41,7 +41,7 @@ FEEDS: dict[str, tuple[str, str]] = {
         "epss_scores.csv",
     ),
     "exploitdb": (
-        "https://gitlab.com/exploitdb/exploitdb/-/raw/main/files_exploits.csv",
+        "https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv",
         "exploitdb_files.csv",
     ),
     "metasploit": (
