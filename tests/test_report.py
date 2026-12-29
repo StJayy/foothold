@@ -232,6 +232,13 @@ class TestRender(unittest.TestCase):
                          color=False)
         self.assertIn("no flaw with a public exploit", out)
 
+    def test_start_here_does_not_reassure_when_nothing_was_checked(self):
+        # HTB Meow: telnet is the only open port, and we don't know telnetd
+        key, ident = self._ident(23, "Linux telnetd", known=False)
+        out = start_here({}, {key: ident}, color=False)
+        self.assertIn("nothing was checked", out)
+        self.assertNotIn("no flaw", out)
+
     def test_legend_lists_all_three(self):
         text = legend(color=False)
         for v in Verdict:

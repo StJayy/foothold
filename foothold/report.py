@@ -119,6 +119,10 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
     best.sort(key=lambda pair: (_best_first(pair[1]), pair[0]))
 
     lines = [_paint("start here", "1", color)]
+    if not any(i.known for i in idents_by_key.values()):
+        lines.append("  no program recognised on the open ports: nothing was "
+                     "checked, look at them by hand")
+        return "\n".join(lines)
     if not best:
         lines.append("  no flaw with a public exploit in the programs checked")
         return "\n".join(lines)
