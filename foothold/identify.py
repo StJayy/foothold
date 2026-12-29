@@ -47,6 +47,9 @@ _KNOWN: tuple[_Rule, ...] = (
     _Rule(("microsoft sql server",), "Microsoft SQL Server", "microsoft", "sql_server"),
     _Rule(("apache tomcat", "tomcat"), "Apache Tomcat", "apache", "tomcat"),
     _Rule(("apache httpd", "apache http"), "Apache httpd", "apache", "http_server"),
+    # F5 owns nginx now, and NVD files its CVEs (old and new) under f5:nginx -
+    # the fuller list; nginx:nginx holds only a stray couple already in it
+    _Rule(("nginx",), "nginx", "f5", "nginx"),
     # distcc is hosted by the Samba project, and NVD files its big flaw
     # (CVE-2004-2687) under samba:samba
     _Rule(("distcc",), "distcc", "distcc", "distcc",

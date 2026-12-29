@@ -61,6 +61,14 @@ class TestRealProgram(unittest.TestCase):
         self.assertEqual(i.version, "")
         self.assertTrue(i.known)
 
+    def test_nginx(self):
+        i = _ident("80/tcp open http nginx 1.24.0")
+        self.assertEqual(i.product, "nginx")
+        self.assertEqual(i.vendor, "f5")       # NVD files nginx CVEs under f5
+        self.assertEqual(i.cpe_product, "nginx")
+        self.assertEqual(i.version, "1.24.0")
+        self.assertTrue(i.known)
+
     def test_apache_httpd_is_not_tomcat(self):
         i = _ident("80/tcp open http Apache httpd 2.4.41 ((Ubuntu))")
         self.assertEqual(i.cpe_product, "http_server")
