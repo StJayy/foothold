@@ -114,6 +114,7 @@ class TestRender(unittest.TestCase):
             product = "Samba"
             version = "3.0.20"
             known = True
+            same_as = None
         return {self.KEY: I}
 
     def _ident(self, port, product, known, version=""):
@@ -126,6 +127,7 @@ class TestRender(unittest.TestCase):
             product = ""
             version = ""
             known = False
+            same_as = None
         I.service.port = port
         I.product = product
         I.version = version
@@ -164,6 +166,13 @@ class TestRender(unittest.TestCase):
         out = render({}, {key: ident}, color=False)
         self.assertIn("3632/tcp", out)
         self.assertIn("not checked", out)
+
+    def test_second_port_of_a_program_points_to_the_first(self):
+        key, ident = self._ident(139, "Samba", known=True, version="3.0.20")
+        ident.same_as = self.KEY
+        out = render({}, {key: ident}, color=False)
+        self.assertIn("139/tcp", out)
+        self.assertIn("same program as 445/tcp", out)
 
     def test_known_service_with_no_findings_says_so(self):
         key, ident = self._ident(25, "Exim", known=True, version="4.90")

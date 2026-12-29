@@ -126,6 +126,12 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
                                   "2", color))
             continue
 
+        if ident.same_as:
+            _host, proto, port = ident.same_as
+            lines.append("  " + _paint(f"same program as {port}/{proto}, "
+                                       "listed there", "2", color))
+            continue
+
         rfs = sorted(ranked_by_key.get(key, []),
                      key=lambda r: (_ORDER[verdict(r)], -r.score))
         shown = hidden = 0

@@ -74,6 +74,41 @@ class TestRealProgram(unittest.TestCase):
         self.assertEqual(i.product, "Microsoft ftpd")
 
 
+class TestOneProgramTwoPorts(unittest.TestCase):
+    def _samba(self, on_139, on_445, host_445="h"):
+        idents = identify_all(parse_scan(
+            f"Nmap scan report for h\n139/tcp open netbios-ssn {on_139}\n"
+            f"Nmap scan report for {host_445}\n445/tcp open netbios-ssn {on_445}\n"))
+        return idents
+
+    def test_precise_version_is_shared(self):
+        a, b = self._samba("Samba smbd 3.X - 4.X", "Samba smbd 3.0.20-Debian")
+        self.assertEqual(a.version, "3.0.20-Debian")
+        self.assertEqual(a.same_as, b.service.key)
+        self.assertIsNone(b.same_as)
+
+    def test_same_version_is_listed_once(self):
+        a, b = self._samba("Samba smbd 4.5.9", "Samba smbd 4.5.9")
+        self.assertIsNone(a.same_as)
+        self.assertEqual(b.same_as, a.service.key)
+
+    def test_different_versions_stay_apart(self):
+        for i in self._samba("Samba smbd 4.5.9", "Samba smbd 3.0.20"):
+            self.assertIsNone(i.same_as)
+
+    def test_different_hosts_stay_apart(self):
+        a, b = self._samba("Samba smbd 3.X - 4.X", "Samba smbd 3.0.20", "h2")
+        self.assertEqual(a.version, "3.X")
+        self.assertIsNone(a.same_as)
+        self.assertIsNone(b.same_as)
+
+    def test_two_web_servers_are_not_merged(self):
+        # only programs we know run once per host; two httpds can be two apps
+        for i in identify_all(parse_scan("80/tcp open http Apache httpd\n"
+                                         "8080/tcp open http Apache httpd 2.4.49\n")):
+            self.assertIsNone(i.same_as)
+
+
 class TestOnFixture(unittest.TestCase):
     def setUp(self):
         self.idents = {i.service.port: i for i in identify_all(parse_file(FIXTURE))}

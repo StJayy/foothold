@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .nmap_parse import Service
+from .match import is_generic_version
+from .nmap_parse import Service, ServiceKey
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,8 @@ class _Rule:
     product: str            # NVD product
     # other NVD (vendor, product) pairs this program's flaws are filed under
     filed_under: tuple[tuple[str, str], ...] = ()
+    # True when its ports on one host are all the same running program
+    one_per_host: bool = False
 
 
 # Small on purpose. Each entry is one program we can name with confidence;
@@ -36,7 +39,8 @@ _KNOWN: tuple[_Rule, ...] = (
     _Rule(("prtg",), "PRTG Network Monitor", "paessler", "prtg_network_monitor"),
     _Rule(("vsftpd",), "vsftpd", "vsftpd_project", "vsftpd"),
     _Rule(("openssh",), "OpenSSH", "openbsd", "openssh"),
-    _Rule(("samba",), "Samba", "samba", "samba"),
+    # 139 and 445 are two doors into the same smbd
+    _Rule(("samba",), "Samba", "samba", "samba", one_per_host=True),
     _Rule(("apache tomcat", "tomcat"), "Apache Tomcat", "apache", "tomcat"),
     _Rule(("apache httpd", "apache http"), "Apache httpd", "apache", "http_server"),
     # distcc is hosted by the Samba project, and NVD files its big flaw
@@ -57,6 +61,8 @@ class Identity:
     source: str = "banner"  # "banner", "parentheses" or "nmap-service"
     note: str = ""          # set when nmap's label was misleading
     filed_under: tuple[tuple[str, str], ...] = ()  # see _Rule.filed_under
+    one_per_host: bool = False
+    same_as: ServiceKey | None = None   # the port that already covers this one
 
     @property
     def known(self) -> bool:
@@ -98,6 +104,7 @@ def identify(service: Service) -> Identity:
                 source=source,
                 note=note,
                 filed_under=rule.filed_under,
+                one_per_host=rule.one_per_host,
             )
 
     # Nothing we recognise: keep nmap's own words so the output still reads,
@@ -109,8 +116,38 @@ def identify(service: Service) -> Identity:
                     version=service.version, source="nmap-service")
 
 
+def _is_precise(version: str) -> bool:
+    return bool(version) and not is_generic_version(version)
+
+
+def _merge_doors(idents: list[Identity]) -> None:
+    """Recognise one program answering on several ports of a host.
+
+    nmap often pins Samba's version on 445 and only manages "3.X - 4.X" on
+    139. It is the same program, so the precise version holds for both, and
+    its flaws are worth listing (and counting) once.
+    """
+    groups: dict[tuple[str, str], list[Identity]] = {}
+    for i in idents:
+        if i.one_per_host:
+            groups.setdefault((i.service.host, i.product), []).append(i)
+    for group in groups.values():
+        precise = {i.version for i in group if _is_precise(i.version)}
+        if len(precise) > 1:
+            continue    # really different versions: not one program after all
+        # the port that told us the version speaks for the others
+        main = min(group, key=lambda i: (not _is_precise(i.version),
+                                         i.service.port))
+        for i in group:
+            if i is not main:
+                i.version = main.version
+                i.same_as = main.service.key
+
+
 def identify_all(services: list[Service]) -> list[Identity]:
-    return [identify(s) for s in services]
+    idents = [identify(s) for s in services]
+    _merge_doors(idents)
+    return idents
 
 
 def _main(argv: list[str]) -> int:

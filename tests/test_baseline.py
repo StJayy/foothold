@@ -94,6 +94,13 @@ class TestBaseline(unittest.TestCase):
         self.assertIn(21, ports)       # known: present even with no CVEs
         self.assertNotIn(9999, ports)  # unknown: skipped
 
+    def test_one_program_on_two_ports_is_counted_once(self):
+        # the fixture has Samba on both 139 and 445
+        found = baseline(self.idents, fake_source({("samba", "samba"): [
+            Cve("CVE-2007-2447", 6.0, "MEDIUM", "usermap")]}))
+        listed = [c.id for cves in found.values() for c in cves]
+        self.assertEqual(listed, ["CVE-2007-2447"])
+
     def test_flaw_filed_under_a_neighbour_goes_to_its_own_program(self):
         # NVD files distcc's CVE-2004-2687 under samba:samba
         idents = identify_all(parse_scan(

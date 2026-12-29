@@ -161,10 +161,12 @@ def baseline(identities: list[Identity],
 
     Keyed by (host, proto, port) so two hosts in one scan never merge. Unknown
     services are skipped: with no vendor/product there is nothing to look up.
+    So is a second port of a program already listed, or its flaws would count
+    twice.
     """
     result: dict[ServiceKey, list[Cve]] = {}
     for ident in identities:
-        if not ident.known:
+        if not ident.known or ident.same_as:
             continue
         cves = _cves_for(ident, source)
         cves.sort(key=_score_key, reverse=True)
