@@ -11,7 +11,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from foothold.match import (  # noqa: E402
-    Applicability, VersionRange, applicability, is_generic_version,
+    Applicability, VersionRange, applicability, assess, banner_platforms,
+    is_generic_version,
     normalize_version, parse_ranges, version_in_range,
 )
 
@@ -97,6 +98,56 @@ class TestGenericVersion(unittest.TestCase):
     def test_concrete_versions_are_not_generic(self):
         for v in ("2.3.4", "4.7p1", "3.0.20-Debian", "18.1.37.13946", ""):
             self.assertFalse(is_generic_version(v), v)
+
+
+class TestPlatformCondition(unittest.TestCase):
+    # shaped like NVD's block for CVE-2026-123158: OpenSSH AND Alpine Linux
+    CFG = [{"operator": "AND", "nodes": [
+        {"operator": "OR", "cpeMatch": [
+            {"vulnerable": True, "versionEndExcluding": "10.6",
+             "criteria": "cpe:2.3:a:openbsd:openssh:*:*:*:*:*:*:*:*"}]},
+        {"operator": "OR", "cpeMatch": [
+            {"vulnerable": False, "versionEndExcluding": "3.21.10",
+             "criteria": "cpe:2.3:o:alpinelinux:alpine_linux:*:*:*:*:*:*:*:*"}]},
+    ]}]
+
+    def setUp(self):
+        self.ranges = parse_ranges(self.CFG, "openbsd", "openssh")
+
+    def check(self, banner):
+        return assess("8.9p1", self.ranges, banner_platforms(banner))
+
+    def test_condition_is_read(self):
+        self.assertEqual(self.ranges[0].needs, ("alpinelinux:alpine_linux",))
+
+    def test_another_system_rules_it_out(self):
+        for banner in ("OpenSSH 8.9p1 Ubuntu 3ubuntu0.10 (Ubuntu Linux)",
+                       "OpenSSH 8.9p1 Debian 5", "OpenSSH for_Windows_8.9"):
+            with self.subTest(banner):
+                self.assertIs(self.check(banner)[0], Applicability.NOT_AFFECTED)
+
+    def test_the_right_system_confirms_it(self):
+        self.assertIs(self.check("OpenSSH 8.9p1 Alpine")[0],
+                      Applicability.AFFECTED)
+
+    def test_silent_banner_leaves_it_open_and_says_why(self):
+        applies, why = self.check("OpenSSH 8.9p1 (protocol 2.0)")
+        self.assertIs(applies, Applicability.UNKNOWN)
+        self.assertIn("Alpine Linux", why)
+
+    def test_unix_rules_out_windows_only(self):
+        win = [VersionRange(needs=("microsoft:windows",))]
+        alpine = [VersionRange(needs=("alpinelinux:alpine_linux",))]
+        unix = banner_platforms("Apache httpd 2.4.49 ((Unix))")
+        self.assertIs(applicability("2.4.49", win, unix),
+                      Applicability.NOT_AFFECTED)
+        self.assertIs(applicability("2.4.49", alpine, unix),
+                      Applicability.UNKNOWN)
+
+    def test_products_listed_side_by_side_are_not_a_condition(self):
+        # without the AND, the other entries are just other affected things
+        cfg = [{"nodes": self.CFG[0]["nodes"]}]
+        self.assertEqual(parse_ranges(cfg, "openbsd", "openssh")[0].needs, ())
 
 
 class TestParseRanges(unittest.TestCase):

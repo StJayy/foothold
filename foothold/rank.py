@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .feeds import Evidence, FeedStore, MsfModule
-from .match import Applicability
+from .match import UNCONFIRMED, Applicability
 from .screen import Finding
 
 # how much each Metasploit rank is worth; higher rank = more reliable
@@ -85,7 +85,7 @@ def score_finding(finding: Finding, ev: Evidence) -> tuple[float, list[str]]:
 
     if finding.applicability is Applicability.UNKNOWN:
         score -= 10.0
-        reasons.append("version not confirmed")
+        reasons.append(finding.why or UNCONFIRMED)
 
     # faint tie-breaker so, all else equal, the heavier flaw sits higher
     if finding.cve.score is not None:

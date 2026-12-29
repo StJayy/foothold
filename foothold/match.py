@@ -48,6 +48,9 @@ class VersionRange:
     start_inclusive: bool = True
     end: str | None = None
     end_inclusive: bool = False
+    # what else must be there for the flaw to exist, as "vendor:product" (any
+    # one of them is enough); empty when NVD asks for nothing else
+    needs: tuple[str, ...] = ()
 
 
 # A version component that is a wildcard, e.g. the 'X' in nmap's "3.X": a
@@ -117,39 +120,144 @@ def version_in_range(version: str, r: VersionRange) -> bool:
     return True
 
 
-def applicability(version: str, ranges: list[VersionRange]) -> Applicability:
-    """Does ``version`` fall in any affected range?"""
-    if is_generic_version(version):
-        # a release line like '3.X': we can't place it, so don't guess
-        return Applicability.UNKNOWN
+# --- the platform a flaw is tied to ----------------------------------------
+
+# How a service banner gives its operating system away -> the platforms that
+# answers for. Ubuntu packages come from Debian, so it answers for both.
+_BANNER_OS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("ubuntu", frozenset({"ubuntu", "debian", "linux", "unix"})),
+    ("debian", frozenset({"debian", "linux", "unix"})),
+    ("alpine", frozenset({"alpine", "linux", "unix"})),
+    ("centos", frozenset({"redhat", "linux", "unix"})),
+    ("red hat", frozenset({"redhat", "linux", "unix"})),
+    ("fedora", frozenset({"fedora", "linux", "unix"})),
+    ("suse", frozenset({"suse", "linux", "unix"})),
+    ("freebsd", frozenset({"freebsd", "unix"})),
+    ("windows", frozenset({"windows"})),
+    ("win32", frozenset({"windows"})),
+    ("win64", frozenset({"windows"})),
+    ("(unix)", frozenset({"unix"})),
+)
+
+# NVD's product token starts with ... -> the platform it means
+_NVD_OS: tuple[tuple[str, str], ...] = (
+    ("alpine_linux", "alpine"), ("debian_linux", "debian"),
+    ("ubuntu_linux", "ubuntu"), ("enterprise_linux", "redhat"),
+    ("fedora", "fedora"), ("suse_linux", "suse"),
+    ("linux_enterprise", "suse"), ("linux_kernel", "linux"),
+    ("windows", "windows"), ("mac_os", "macos"), ("macos", "macos"),
+    ("freebsd", "freebsd"), ("hp-ux", "hp-ux"), ("os2", "os2"),
+    ("netware", "netware"), ("unix", "unix"),
+)
+
+
+def banner_platforms(banner: str) -> frozenset[str]:
+    """The platforms a banner answers for; empty when it doesn't say."""
+    low = banner.lower()
+    found: frozenset[str] = frozenset()
+    for word, platforms in _BANNER_OS:
+        if word in low:
+            found |= platforms
+    return found
+
+
+def _fits(need: str, platforms: frozenset[str]) -> bool | None:
+    """Is ``need`` met by this service? None when we can't tell."""
+    product = need.split(":")[1]
+    want = next((os for tok, os in _NVD_OS if product.startswith(tok)), "")
+    if not want or not platforms:
+        return None
+    if want in platforms:
+        return True
+    if platforms == {"unix"} and want != "windows":
+        return None     # "Unix" rules out Windows, not a particular Unix
+    return False
+
+
+def _platform_check(needs: tuple[str, ...],
+                    platforms: frozenset[str]) -> bool | None:
+    if not needs:
+        return True
+    answers = [_fits(n, platforms) for n in needs]
+    if True in answers:
+        return True
+    return None if None in answers else False
+
+
+def _pretty(needs: tuple[str, ...]) -> str:
+    names = [n.split(":")[1].replace("_", " ").title() for n in needs]
+    more = "" if len(names) <= 2 else ", ..."
+    return ", ".join(names[:2]) + more
+
+
+UNCONFIRMED = "version not confirmed"
+
+
+def assess(version: str, ranges: list[VersionRange],
+           platforms: frozenset[str] = frozenset()) -> tuple[Applicability, str]:
+    """Does the flaw apply here? The answer, and why when it is UNKNOWN.
+
+    Two things have to hold: the version falls in an affected range, and the
+    platform NVD ties that range to is the one the banner shows. A platform
+    the banner contradicts rules the range out; one it doesn't mention leaves
+    the answer open.
+    """
     if not ranges:
         # NVD tied the flaw to this product but pinned no version of it
-        return Applicability.UNKNOWN
-    if not normalize_version(version):
-        return Applicability.UNKNOWN
-    if any(version_in_range(version, r) for r in ranges):
-        return Applicability.AFFECTED
-    return Applicability.NOT_AFFECTED
+        return Applicability.UNKNOWN, UNCONFIRMED
+    # a release line like '3.X' can't be placed in a range, so don't guess
+    vague = is_generic_version(version) or not normalize_version(version)
+    why = ""
+    for r in ranges:
+        fits = _platform_check(r.needs, platforms)
+        if fits is False:
+            continue
+        if vague:
+            why = why or UNCONFIRMED
+        elif version_in_range(version, r):
+            if fits:
+                return Applicability.AFFECTED, ""
+            why = why or f"only with {_pretty(r.needs)}, not confirmed"
+    if why:
+        return Applicability.UNKNOWN, why
+    return Applicability.NOT_AFFECTED, ""
+
+
+def applicability(version: str, ranges: list[VersionRange],
+                  platforms: frozenset[str] = frozenset()) -> Applicability:
+    """:func:`assess` without the reason."""
+    return assess(version, ranges, platforms)[0]
 
 
 def parse_ranges(configurations: list, vendor: str, product: str) -> list[VersionRange]:
     """Pull the affected ranges for one vendor/product from NVD's config block.
 
     Only ``vulnerable`` cpeMatch entries whose CPE names this exact
-    vendor/product count; the OS and companion-product entries NVD lists
-    alongside (``debian_linux``, ``caldera``, ...) are left out.
+    vendor/product count. The other entries (``debian_linux``, ``caldera``,
+    ...) are left out, unless NVD joins them with an AND: then the flaw needs
+    them too, and they are kept as the range's ``needs``.
     """
+    def ours(m: dict) -> bool:
+        parts = m.get("criteria", "").split(":")
+        return (bool(m.get("vulnerable")) and len(parts) >= 6
+                and parts[3] == vendor and parts[4] == product)
+
     out: list[VersionRange] = []
     for cfg in configurations or []:
-        for node in cfg.get("nodes", []):
+        nodes = cfg.get("nodes", [])
+        needs: tuple[str, ...] = ()
+        if cfg.get("operator") == "AND":
+            needs = tuple(sorted({
+                ":".join(m["criteria"].split(":")[3:5])
+                for node in nodes
+                if not any(ours(m) for m in node.get("cpeMatch", []))
+                for m in node.get("cpeMatch", [])}))
+        for node in nodes:
             for m in node.get("cpeMatch", []):
-                if not m.get("vulnerable"):
+                if not ours(m):
                     continue
-                parts = m.get("criteria", "").split(":")
                 # cpe:2.3:<part>:<vendor>:<product>:<version>:...
-                if len(parts) < 6 or parts[3] != vendor or parts[4] != product:
-                    continue
-                ver = parts[5]
+                ver = m["criteria"].split(":")[5]
                 exact = ver if ver not in ("*", "-", "") else None
                 start = m.get("versionStartIncluding") or m.get("versionStartExcluding")
                 end = m.get("versionEndIncluding") or m.get("versionEndExcluding")
@@ -159,5 +267,6 @@ def parse_ranges(configurations: list, vendor: str, product: str) -> list[Versio
                     start_inclusive="versionStartIncluding" in m,
                     end=end,
                     end_inclusive="versionEndIncluding" in m,
+                    needs=needs,
                 ))
     return out

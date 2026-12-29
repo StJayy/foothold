@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from .baseline import Cve
 from .identify import Identity
-from .match import Applicability, applicability
+from .match import Applicability, assess, banner_platforms
 from .nmap_parse import ServiceKey
 
 
@@ -24,6 +24,7 @@ from .nmap_parse import ServiceKey
 class Finding:
     cve: Cve
     applicability: Applicability
+    why: str = ""   # what we couldn't confirm, when applicability is UNKNOWN
 
 
 def screen(identities: list[Identity],
@@ -32,13 +33,12 @@ def screen(identities: list[Identity],
     ident_by_key = {i.service.key: i for i in identities}
     result: dict[ServiceKey, list[Finding]] = {}
     for key, cves in by_key.items():
-        version = ident_by_key[key].version
-        kept = [
-            Finding(c, a)
-            for c in cves
-            if (a := applicability(version, c.ranges)) is not Applicability.NOT_AFFECTED
-        ]
-        result[key] = kept
+        ident = ident_by_key[key]
+        platforms = banner_platforms(ident.service.banner)
+        findings = [Finding(c, *assess(ident.version, c.ranges, platforms))
+                    for c in cves]
+        result[key] = [f for f in findings
+                       if f.applicability is not Applicability.NOT_AFFECTED]
     return result
 
 
