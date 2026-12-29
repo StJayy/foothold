@@ -26,7 +26,7 @@ start here
   * 5 more to evaluate (--all lists them)
   * 102 more with no public exploit (folded)
 
-legend:  * exploitable    * to evaluate    * no foothold    ? not checked
+legend:  * exploitable    * to evaluate    * no foothold    ? not checked    ! no version
 ```
 
 ---
@@ -49,6 +49,36 @@ Foothold reads the scan, works out the real program behind the banner, drops
 the flaws that don't apply to this version, and ranks what's left by how likely
 it is to *actually get you in*.
 
+## What it finds — and what it doesn't
+
+Foothold answers one question: **which running service has a known, remotely
+exploitable flaw in its version?** That's the whole job. It's a common way in on
+real networks and on machines built around an outdated service — and it is *not*
+how most curated easy CTF boxes are meant to be solved, which are usually built
+around a misconfiguration or a web bug instead.
+
+It **finds**, when the service is recognised and the version is in range:
+
+- a daemon with a reliable public exploit — OpenSSH, Samba, Apache httpd/Tomcat,
+  vsftpd, PRTG, Microsoft SQL Server, and so on;
+- an operating system behind SMB with an OS-level flaw — Windows, so EternalBlue
+  (MS17-010) and its kin surface.
+
+It does **not** find — by design, because none of these is a service version:
+
+- **misconfiguration** — anonymous FTP, an open share, a default or guessable
+  password, a dangerous setting;
+- **web-application flaws** — SQL injection, file upload, IDOR, auth bypass: the
+  logic bugs that are the real way into most easy boxes;
+- **bundled-library flaws** — e.g. Log4Shell, which lives in a library inside a
+  Java app, not in the service the banner names;
+- anything behind a login, and any step *after* the foothold (a local privilege
+  escalation is flagged and set aside, not ranked as a way in).
+
+So a quiet, all-yellow result is itself an answer: *there's no service-version
+foothold here — pivot to the web app, the credentials, or the configuration.* It
+never invents a green that isn't there.
+
 ## How it works
 
 Six small steps, each its own module and its own tests:
@@ -68,10 +98,12 @@ download, and to the target you name if you ask for a scan with `--scan`.
 
 ### What it recognises
 
-Seven programs so far: vsftpd, OpenSSH, Samba, Apache httpd, Apache Tomcat,
-PRTG Network Monitor and distcc. Any other open port is still listed, marked
-`? not checked`, so a silent port is never mistaken for a safe one. Adding a
-program is one line in `foothold/identify.py`.
+Eight programs so far — vsftpd, OpenSSH, Samba, Apache httpd, Apache Tomcat,
+PRTG Network Monitor, distcc and Microsoft SQL Server — plus Windows itself
+behind SMB, mapped as an operating system so OS-level flaws like EternalBlue
+(MS17-010) surface. Any other open port is still listed, marked `? not checked`,
+so a silent port is never mistaken for a safe one. Adding a program is one line
+in `foothold/identify.py`.
 
 ## The score: why a CVSS 6.0 can beat a CVSS 10.0
 
@@ -100,6 +132,7 @@ Each flaw is scored by summing those signals. The weights:
 | &nbsp;&nbsp;…used by ransomware | **+10** | the loudest "this really gets used" signal there is |
 | EPSS probability *p* | **+20 × *p*** | a smooth nudge: a 90%-likely flaw gets +18, a 2% one gets +0.4 |
 | version or operating system could not be confirmed (UNKNOWN) | **−10** | pushed down, never dropped — a maybe isn't a no |
+| needs local access (a privilege escalation, attack vector LOCAL) | **−30**, and kept out of *start here* | you must already be on the box: a step after the foothold, not a way in |
 | CVSS base score *s* | **+0.5 × *s*** | a *faint* tie-breaker only: enough to break a tie between otherwise-equal flaws, never enough to float a severe-but-useless flaw to the top |
 
 Worked example, both real flaws on Metasploitable's Samba 3.0.20:
@@ -229,6 +262,12 @@ traffic light:
   way in, so it's folded away into a count instead of cluttering the page.
 - **cyan — not checked**: the program wasn't recognised, so nothing was looked
   up.
+- **magenta — no version**: the program was recognised but the banner carried no
+  version, so nothing could be screened. The scores are leads on the product's
+  worst known flaws, not confirmed matches — confirm the version by hand.
+
+A local privilege escalation is never treated as a foothold: it's set aside and
+kept out of *start here*, since it's a step after you're in, not a way in.
 
 Each port lists every green flaw and the best five yellow ones; `--all` lists
 the rest. Colour is on only when writing to a real terminal, so piping stays
