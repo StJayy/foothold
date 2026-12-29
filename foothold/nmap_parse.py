@@ -11,6 +11,7 @@ This module does no lookups and makes no network calls.
 
 from __future__ import annotations
 
+import codecs
 import re
 import sys
 from dataclasses import dataclass, field, asdict
@@ -128,9 +129,16 @@ def parse_scan(text: str) -> list[Service]:
 
 
 def parse_file(path: str) -> list[Service]:
-    """Parse an nmap normal-output file into services."""
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        return parse_scan(fh.read())
+    """Parse an nmap normal-output file into services.
+
+    ``nmap ... > scan.nmap`` in Windows PowerShell writes UTF-16, so the byte
+    order mark decides the encoding.
+    """
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    utf16 = raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    encoding = "utf-16" if utf16 else "utf-8-sig"
+    return parse_scan(raw.decode(encoding, errors="replace"))
 
 
 def _main(argv: list[str]) -> int:

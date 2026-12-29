@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -53,6 +54,22 @@ class TestEveryStepRuns(unittest.TestCase):
                 code, out, _ = run(module, FIXTURE)
                 self.assertEqual(code, 0)
                 self.assertIn("CVE-2011-2523", out)
+
+
+class TestNothingToReport(unittest.TestCase):
+    def test_scan_without_open_ports_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "closed.nmap")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("Nmap scan report for h\n21/tcp closed ftp\n")
+            code, out, err = run(report, path)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no open ports found", err)
+
+    def test_missing_file_is_a_message_not_a_crash(self):
+        code, _, err = run(report, "no-such-file.nmap")
+        self.assertEqual(code, 1)
+        self.assertIn("could not read no-such-file.nmap", err)
 
 
 if __name__ == "__main__":

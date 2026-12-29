@@ -211,7 +211,17 @@ def _main(argv: list[str]) -> int:
         print(f"note: feeds not downloaded ({', '.join(store.missing())}); "
               f"run 'python -m foothold.feeds --download'", file=sys.stderr)
 
-    idents = identify_all(parse_file(ns.scan))
+    try:
+        services = parse_file(ns.scan)
+    except OSError as exc:
+        print(f"could not read {ns.scan}: {exc.strerror}", file=sys.stderr)
+        return 1
+    if not services:
+        print(f"no open ports found in {ns.scan} - is it nmap's normal output "
+              f"(nmap -sV -oN)?", file=sys.stderr)
+        return 1
+
+    idents = identify_all(services)
     idents_by_key = {i.service.key: i for i in idents}
     try:
         plain = baseline(idents, nvd_source())

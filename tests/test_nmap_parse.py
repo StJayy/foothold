@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -89,6 +90,18 @@ class TestParseScan(unittest.TestCase):
 
     def test_port_is_int(self):
         self.assertIsInstance(self.by_port[80].port, int)
+
+    def test_utf16_file_reads_the_same(self):
+        # what "nmap ... > scan.nmap" leaves behind in Windows PowerShell
+        with open(FIXTURE, encoding="utf-8") as fh:
+            text = fh.read()
+        with tempfile.TemporaryDirectory() as tmp:
+            for encoding in ("utf-16", "utf-8-sig"):
+                path = os.path.join(tmp, encoding)
+                with open(path, "w", encoding=encoding) as fh:
+                    fh.write(text)
+                with self.subTest(encoding):
+                    self.assertEqual(parse_file(path), self.services)
 
     def test_empty_input(self):
         self.assertEqual(parse_scan(""), [])
