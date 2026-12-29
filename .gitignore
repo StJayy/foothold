@@ -6,3 +6,6 @@ venv/
 
 # Local vulnerability feeds (downloaded, not committed)
 data/feeds/
+
+# Scans run with --scan: they describe somebody's network
+scans/

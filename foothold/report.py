@@ -225,12 +225,21 @@ def _main(argv: list[str]) -> int:
     from .baseline import baseline, nvd_source
     from .identify import identify_all
     from .nmap_parse import parse_file
+    from .scan import ScanError, looks_down, run_scan
     from .screen import screen
 
     parser = argparse.ArgumentParser(
         prog="python -m foothold",
         description="Read an nmap scan and say where to start to get in.")
-    parser.add_argument("scan", help="an nmap -sV scan (normal output)")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("scan", nargs="?",
+                        help="a saved nmap -sV scan (normal output)")
+    source.add_argument("--scan", dest="target", metavar="TARGET",
+                        help="scan TARGET with nmap first (needs nmap); the "
+                             "scan is kept under scans/")
+    parser.add_argument("--no-ping", action="store_true",
+                        help="with --scan: scan even if the host doesn't "
+                             "answer ping (nmap -Pn)")
     parser.add_argument("--color", choices=("auto", "always", "never"),
                         default="auto", help="when to colour the output")
     parser.add_argument("--no-color", action="store_true",
@@ -239,6 +248,8 @@ def _main(argv: list[str]) -> int:
                         help="list every flaw worth evaluating, not just "
                              f"the best {_TOP} per port")
     ns = parser.parse_args(argv[1:])
+    if ns.no_ping and not ns.target:
+        parser.error("--no-ping only goes with --scan")
     override = "never" if ns.no_color else ns.color
 
     _enable_windows_vt()
@@ -249,10 +260,28 @@ def _main(argv: list[str]) -> int:
         print(f"note: feeds not downloaded ({', '.join(store.missing())}); "
               f"run 'python -m foothold.feeds --download'", file=sys.stderr)
 
+    if ns.target:
+        print(f"scanning {ns.target} with nmap, this can take a few minutes...",
+              file=sys.stderr)
+        try:
+            ns.scan = run_scan(ns.target, no_ping=ns.no_ping)
+        except ScanError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("scan stopped", file=sys.stderr)
+            return 130
+        print(f"scan saved in {ns.scan}\n", file=sys.stderr)
+
     try:
         services = parse_file(ns.scan)
     except OSError as exc:
         print(f"could not read {ns.scan}: {exc.strerror}", file=sys.stderr)
+        return 1
+    if not services and ns.target:
+        hint = ("the host didn't answer ping; if it is up, add --no-ping"
+                if looks_down(ns.scan) else "no open ports found")
+        print(f"{ns.target}: {hint}", file=sys.stderr)
         return 1
     if not services:
         print(f"no open ports found in {ns.scan} - is it nmap's normal output "
