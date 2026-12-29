@@ -113,7 +113,24 @@ class TestRender(unittest.TestCase):
                 port = 445
             product = "Samba"
             version = "3.0.20"
+            known = True
         return {self.KEY: I}
+
+    def _ident(self, port, product, known, version=""):
+        key = ("10.0.0.5", "tcp", port)
+
+        class I:
+            class service:
+                host = "10.0.0.5"
+                proto = "tcp"
+            product = ""
+            version = ""
+            known = False
+        I.service.port = port
+        I.product = product
+        I.version = version
+        I.known = known
+        return key, I
 
     def test_no_color_output_has_no_escapes(self):
         green = _rf(msf=[_module(post_auth=False)], score=90)
@@ -140,6 +157,19 @@ class TestRender(unittest.TestCase):
         out = render({self.KEY: [yellow, green]}, self._idents(), color=False)
         # despite its lower score, the green (no-login exploit) is listed first
         self.assertLess(out.index("exploitable"), out.index("to evaluate"))
+
+    def test_unknown_service_shown_as_not_checked(self):
+        # an unrecognised program is listed, not silently dropped
+        key, ident = self._ident(3632, "distccd", known=False)
+        out = render({}, {key: ident}, color=False)
+        self.assertIn("3632/tcp", out)
+        self.assertIn("not checked", out)
+
+    def test_known_service_with_no_findings_says_so(self):
+        key, ident = self._ident(25, "Exim", known=True, version="4.90")
+        out = render({key: []}, {key: ident}, color=False)
+        self.assertIn("25/tcp", out)
+        self.assertIn("nothing applicable found", out)
 
     def test_legend_lists_all_three(self):
         text = legend(color=False)

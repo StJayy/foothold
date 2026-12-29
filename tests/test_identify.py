@@ -31,6 +31,14 @@ class TestRealProgram(unittest.TestCase):
         self.assertIn("Indy httpd", i.note)
         self.assertTrue(i.known)
 
+    def test_distcc(self):
+        i = _ident("3632/tcp open distccd distccd v1 "
+                   "((GNU) 4.2.4 (Ubuntu 4.2.4-1ubuntu4))")
+        self.assertEqual(i.product, "distcc")
+        self.assertEqual(i.vendor, "distcc")
+        self.assertEqual(i.cpe_product, "distcc")
+        self.assertTrue(i.known)
+
     def test_plain_banner_has_no_misleading_note(self):
         i = _ident("21/tcp open ftp vsftpd 2.3.4")
         self.assertEqual(i.product, "vsftpd")

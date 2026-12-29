@@ -41,6 +41,7 @@ _COLOR = {
     Verdict.EVALUATE: "33",      # yellow
     Verdict.NO_FOOTHOLD: "31",   # red
 }
+_NOT_CHECKED = "36"              # cyan: a service we didn't recognise, not a verdict
 
 
 def verdict(rf: RankedFinding) -> Verdict:
@@ -103,7 +104,7 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
     """
     lines: list[str] = []
     last_host = None
-    for key in sorted(ranked_by_key):
+    for key in sorted(idents_by_key):
         ident = idents_by_key[key]
         svc = ident.service
         if svc.host != last_host:
@@ -116,14 +117,24 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
         lines.append(_paint(f"{svc.port}/{svc.proto}  {ident.product}{ver}",
                             "1", color))
 
-        rfs = sorted(ranked_by_key[key],
+        if not ident.known:
+            # program not recognised, so nothing was looked up - say so rather
+            # than drop the port and leave the reader guessing.
+            mark = _paint("?", _NOT_CHECKED, color)
+            lines.append(f"  {mark} "
+                         + _paint("not checked (program not recognised)",
+                                  "2", color))
+            continue
+
+        rfs = sorted(ranked_by_key.get(key, []),
                      key=lambda r: (_ORDER[verdict(r)], -r.score))
-        hidden = 0
+        shown = hidden = 0
         for rf in rfs:
             v = verdict(rf)
             if v is Verdict.NO_FOOTHOLD:
                 hidden += 1
                 continue
+            shown += 1
             dot = _paint("*", _COLOR[v], color)
             label = _paint(v.value, _COLOR[v], color)
             cvss = rf.cve.score if rf.cve.score is not None else "?"
@@ -136,11 +147,15 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool) -> str:
             lines.append(_paint(
                 f"  {dot} {hidden} more with no public exploit (folded)",
                 "2", color))
+        if shown == 0 and hidden == 0:
+            # known, but every flaw was ruled out (or NVD listed none)
+            lines.append("  " + _paint("nothing applicable found", "2", color))
     return "\n".join(lines)
 
 
 def legend(color: bool) -> str:
     parts = [_paint(f"* {v.value}", _COLOR[v], color) for v in Verdict]
+    parts.append(_paint("? not checked", _NOT_CHECKED, color))
     return "legend:  " + "    ".join(parts)
 
 

@@ -37,6 +37,7 @@ _KNOWN: tuple[_Rule, ...] = (
     _Rule(("samba",), "Samba", "samba", "samba"),
     _Rule(("apache tomcat", "tomcat"), "Apache Tomcat", "apache", "tomcat"),
     _Rule(("apache httpd", "apache http"), "Apache httpd", "apache", "http_server"),
+    _Rule(("distcc",), "distcc", "distcc", "distcc"),
 )
 
 
