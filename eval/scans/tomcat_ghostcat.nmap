@@ -1,0 +1,10 @@
+# Nmap scan: Vulhub tomcat ghostcat lab (CVE-2020-1938)
+# Intended foothold: AJP file read/inclusion -> RCE (Ghostcat), no auth
+Nmap scan report for 127.0.0.1
+Host is up (0.00018s latency).
+PORT     STATE SERVICE VERSION
+8009/tcp open  ajp13   Apache Jserv (Protocol v1.3)
+8080/tcp open  http    Apache Tomcat 9.0.30
+Service Info: Host: localhost
+
+# Nmap done

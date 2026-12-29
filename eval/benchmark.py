@@ -50,6 +50,10 @@ BOXES = [
         {"CVE-2018-9276": "PRTG authenticated command injection"}),
     Box("Vulhub httpd 2.4.49", "eval/scans/apache_2449.nmap",
         {"CVE-2021-41773": "Apache path traversal to RCE"}),
+    Box("Vulhub Tomcat Ghostcat", "eval/scans/tomcat_ghostcat.nmap",
+        {"CVE-2020-1938": "Tomcat AJP file read/inclusion (Ghostcat) to RCE"}),
+    Box("Vulhub SambaCry", "eval/scans/sambacry.nmap",
+        {"CVE-2017-7494": "Samba writable-share arbitrary library load"}),
 ]
 
 
