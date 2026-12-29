@@ -202,6 +202,28 @@ class TestRender(unittest.TestCase):
         self.assertIn("139/tcp", out)
         self.assertIn("same program as 445/tcp", out)
 
+    def test_render_flags_no_version_when_blind(self):
+        # banner gave no version: the check can't run, so say the ranking is
+        # going on the product's reputation, not a confirmed match
+        key, ident = self._ident(8080, "Apache Tomcat", known=True, version="")
+        lead = _rf(applicability=Applicability.UNKNOWN,
+                   msf=[_module(post_auth=False)], score=100)
+        out = render({key: [lead]}, {key: ident}, color=False)
+        self.assertIn("no version", out)
+
+    def test_no_blind_flag_when_version_is_present(self):
+        green = _rf(msf=[_module(post_auth=False)], score=90)
+        out = render({self.KEY: [green]}, self._idents(), color=False)
+        self.assertNotIn("no version", out)
+
+    def test_vague_version_is_not_treated_as_no_version(self):
+        # "3.X" is a vague version, not an absent one: not the blind case
+        key, ident = self._ident(445, "Samba", known=True, version="3.X")
+        lead = _rf(applicability=Applicability.UNKNOWN,
+                   msf=[_module(post_auth=False)], score=100)
+        out = render({key: [lead]}, {key: ident}, color=False)
+        self.assertNotIn("no version", out)
+
     def test_known_service_with_no_findings_says_so(self):
         key, ident = self._ident(25, "Exim", known=True, version="4.90")
         out = render({key: []}, {key: ident}, color=False)
@@ -239,6 +261,14 @@ class TestRender(unittest.TestCase):
             color=False)
         self.assertEqual(len(out.splitlines()), 4)
         self.assertIn("10.0.0.1", out)
+
+    def test_start_here_flags_a_no_version_entry(self):
+        # a scary CVE on a version we couldn't read shouldn't look authoritative
+        lead = _rf(applicability=Applicability.UNKNOWN,
+                   msf=[_module(post_auth=False)], score=114)
+        out = start_here(*self._scan(("h", 8080, "Apache Tomcat", [lead])),
+                         color=False)
+        self.assertIn("no version", out)
 
     def test_start_here_says_when_there_is_nothing(self):
         out = start_here(*self._scan(("h", 80, "Apache httpd", [_rf()])),

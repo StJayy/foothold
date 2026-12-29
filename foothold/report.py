@@ -24,7 +24,7 @@ import os
 from enum import Enum
 
 from .feeds import FeedStore
-from .match import Applicability
+from .match import Applicability, normalize_version
 from .rank import RankedFinding, is_local, rank
 
 
@@ -46,6 +46,18 @@ _COLOR = {
 _TOP = 5
 _START = 3      # how many ports the "start here" summary names
 _NOT_CHECKED = "36"              # cyan: a service we didn't recognise, not a verdict
+_NO_VERSION = "35"               # magenta: recognised, but the banner gave no version
+
+
+def _blind(ident) -> bool:
+    """True when a recognised service gave no version at all.
+
+    Without a version the version check can't run, so nothing can be screened:
+    the flaws shown are just the product's worst known ones, ranked on
+    reputation. That is a different, weaker footing from a confirmed match or
+    even a vague version like '3.X', and worth saying out loud.
+    """
+    return bool(ident.known) and not ident.same_as and not normalize_version(ident.version)
 
 
 def verdict(rf: RankedFinding) -> Verdict:
@@ -155,10 +167,14 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool,
                     + [f"{port}/{proto}", idents_by_key[key].product,
                        rf.cve.id, f"{rf.score:.1f}"])
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
-    for n, (row, (_key, rf)) in enumerate(zip(rows, best), start=1):
+    for n, (row, (key, rf)) in enumerate(zip(rows, best), start=1):
         v = verdict(rf)
         cells = "  ".join(c.ljust(w) for c, w in zip(row, widths))
-        lines.append(f"  {n}. {cells}  {_paint(v.value, _COLOR[v], color)}")
+        tail = _paint(v.value, _COLOR[v], color)
+        if _blind(idents_by_key[key]) and rf.finding.applicability is Applicability.UNKNOWN:
+            # a high score on a version we couldn't read isn't authoritative
+            tail += "  " + _paint("! no version, confirm by hand", _NO_VERSION, color)
+        lines.append(f"  {n}. {cells}  {tail}")
     return "\n".join(lines)
 
 
@@ -201,6 +217,14 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
             continue
 
         rfs = sorted(ranked_by_key.get(key, []), key=_best_first)
+        if _blind(ident) and any(
+                rf.finding.applicability is Applicability.UNKNOWN
+                and verdict(rf) is not Verdict.NO_FOOTHOLD for rf in rfs):
+            mark = _paint("!", _NO_VERSION, color)
+            lines.append(f"  {mark} " + _paint(
+                "no version on the banner: not screened, just the product's "
+                "worst known flaws - confirm the version by hand",
+                _NO_VERSION, color))
         shown = hidden = yellow = 0
         for rf in rfs:
             v = verdict(rf)
@@ -241,6 +265,7 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
 def legend(color: bool) -> str:
     parts = [_paint(f"* {v.value}", _COLOR[v], color) for v in Verdict]
     parts.append(_paint("? not checked", _NOT_CHECKED, color))
+    parts.append(_paint("! no version", _NO_VERSION, color))
     return "legend:  " + "    ".join(parts)
 
 
