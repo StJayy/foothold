@@ -199,6 +199,17 @@ class TestParseRanges(unittest.TestCase):
         ]}]}]
         self.assertEqual(parse_ranges(cfg, "apache", "tomcat"), [])
 
+    def test_dash_version_is_not_every_version(self):
+        # NVD's "-" means the version was never recorded. Reading it as "all
+        # versions" pinned flaws from 1999 on Apache 2.4.49 as confirmed.
+        cfg = [{"nodes": [{"cpeMatch": [
+            {"vulnerable": True,
+             "criteria": "cpe:2.3:a:apache:http_server:-:*:*:*:*:*:*:*"},
+        ]}]}]
+        ranges = parse_ranges(cfg, "apache", "http_server")
+        self.assertTrue(ranges[0].unspecified)
+        self.assertIs(applicability("2.4.49", ranges), Applicability.UNKNOWN)
+
     def test_empty_configurations(self):
         self.assertEqual(parse_ranges([], "vsftpd_project", "vsftpd"), [])
 

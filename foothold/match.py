@@ -51,6 +51,9 @@ class VersionRange:
     # what else must be there for the flaw to exist, as "vendor:product" (any
     # one of them is enough); empty when NVD asks for nothing else
     needs: tuple[str, ...] = ()
+    # NVD wrote "-" for the version: the flaw is tied to the product, but
+    # nobody recorded which versions have it
+    unspecified: bool = False
 
 
 # A version component that is a wildcard, e.g. the 'X' in nmap's "3.X": a
@@ -212,7 +215,7 @@ def assess(version: str, ranges: list[VersionRange],
         fits = _platform_check(r.needs, platforms)
         if fits is False:
             continue
-        if vague:
+        if vague or r.unspecified:
             why = why or UNCONFIRMED
         elif version_in_range(version, r):
             if fits:
@@ -268,5 +271,6 @@ def parse_ranges(configurations: list, vendor: str, product: str) -> list[Versio
                     end=end,
                     end_inclusive="versionEndIncluding" in m,
                     needs=needs,
+                    unspecified=ver == "-",
                 ))
     return out
