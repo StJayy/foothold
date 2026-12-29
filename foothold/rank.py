@@ -144,7 +144,7 @@ def _main(argv: list[str]) -> int:
         host = f"{s.host}  " if s.host else ""
         ver = f" {ident.version}" if ident.version else ""
         print(f"\n{host}{s.port}/{s.proto}  {ident.product}{ver}")
-        for rf in ranked[port][:5]:
+        for rf in ranked[key][:5]:
             score = rf.cve.score if rf.cve.score is not None else "?"
             why = "; ".join(rf.reasons) if rf.reasons else "no exploit evidence"
             print(f"    [{rf.score:5.1f}] {rf.cve.id}  CVSS {score}")
