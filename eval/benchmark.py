@@ -93,8 +93,12 @@ def run_box(box: Box, source, store: FeedStore) -> dict:
     ranked = rank(screened, store)                   # {port: [RankedFinding]}
 
     all_cves = [c for cves in plain.values() for c in cves]
-    all_ranked = sorted(
-        (rf for rfs in ranked.values() for rf in rfs), key=_sort_key)
+    # as in the report, an operating system comes after every program: its
+    # banner can't confirm a single flaw
+    is_os = {i.service.key: i.is_os for i in idents}
+    pairs = sorted(((is_os[key], rf) for key, rfs in ranked.items()
+                    for rf in rfs), key=lambda p: (p[0], _sort_key(p[1])))
+    all_ranked = [rf for _, rf in pairs]
 
     n_before = len(all_cves)
     n_after = len(all_ranked)

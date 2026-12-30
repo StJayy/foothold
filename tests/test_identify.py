@@ -89,7 +89,8 @@ class TestRealProgram(unittest.TestCase):
                    "R2 - 2012 microsoft-ds")
         self.assertEqual(i.vendor, "microsoft")
         self.assertEqual(i.cpe_product, "windows_server_2008")
-        self.assertEqual(i.cpe_part, "o")          # an OS, not an application
+        self.assertTrue(i.is_os)                   # not an application
+        self.assertEqual(i.version, "")            # "2008" is a name
         self.assertTrue(i.known)
         self.assertEqual(i.source, "banner")       # nmap named it, not misleading
         self.assertEqual(i.note, "")

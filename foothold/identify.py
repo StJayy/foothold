@@ -56,8 +56,10 @@ _KNOWN: tuple[_Rule, ...] = (
           filed_under=(("samba", "samba"),)),
     # Windows itself, behind SMB. nmap puts the OS name (with its version) on
     # 445; its worst flaws (EternalBlue and kin) are OS-level, so they live
-    # under an :o: CPE, not an application. 135/139 name Windows but carry no
-    # OS version, so they stay unknown rather than guess.
+    # under an :o: CPE, not an application. The name is not a version: "2008"
+    # doesn't say which updates are installed, so identify() leaves the version
+    # empty and nothing here can ever read as confirmed. 135/139 don't name an
+    # edition, so they stay unknown rather than guess.
     _Rule(("windows server 2003",), "Windows Server 2003", "microsoft", "windows_server_2003", part="o"),
     _Rule(("windows server 2008",), "Windows Server 2008", "microsoft", "windows_server_2008", part="o"),
     _Rule(("windows server 2012",), "Windows Server 2012", "microsoft", "windows_server_2012", part="o"),
@@ -89,6 +91,11 @@ class Identity:
     filed_under: tuple[tuple[str, str], ...] = ()  # see _Rule.filed_under
     one_per_host: bool = False
     same_as: ServiceKey | None = None   # the port that already covers this one
+
+    @property
+    def is_os(self) -> bool:
+        """True for an operating system: its banner can't confirm any flaw."""
+        return self.cpe_part == "o"
 
     @property
     def known(self) -> bool:
@@ -129,7 +136,7 @@ def identify(service: Service) -> Identity:
             return Identity(
                 service=service,
                 product=rule.name,
-                version=service.version,
+                version="" if rule.part == "o" else service.version,
                 vendor=rule.vendor,
                 cpe_product=rule.product,
                 cpe_part=rule.part,

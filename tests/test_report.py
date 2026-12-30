@@ -4,7 +4,9 @@ import unittest
 
 from foothold.baseline import Cve
 from foothold.feeds import Evidence, KevEntry, MsfModule
+from foothold.identify import identify
 from foothold.match import Applicability
+from foothold.nmap_parse import parse_scan
 from foothold.rank import RankedFinding
 from foothold.screen import Finding
 from foothold.report import (
@@ -94,6 +96,49 @@ class TestVerdict(unittest.TestCase):
         self.assertIs(verdict(rf), Verdict.NO_FOOTHOLD)
 
 
+class TestOperatingSystem(unittest.TestCase):
+    """Windows named on a banner: useful as a lead, never a confirmed match."""
+
+    WIN = ("445/tcp open microsoft-ds Microsoft Windows Server 2008 R2 - 2012 "
+           "microsoft-ds")
+
+    def _case(self, *banners):
+        idents = {}
+        for s in parse_scan("\n".join(banners)):
+            idents[s.key] = identify(s)
+        ranked = {}
+        for key, ident in idents.items():
+            applic = (Applicability.UNKNOWN if ident.is_os
+                      else Applicability.AFFECTED)
+            rfs = []
+            for k in range(6):
+                rf = _rf(applic, 120.0 - k if ident.is_os else 60.0 - k,
+                         msf=[_module(post_auth=not ident.is_os)])
+                rf.finding.cve.id = f"CVE-{'OS' if ident.is_os else 'APP'}-{k}"
+                rfs.append(rf)
+            ranked[key] = rfs
+        return ranked, idents
+
+    def test_named_in_start_here_when_there_is_nothing_else(self):
+        out = start_here(*self._case(self.WIN), color=False)
+        self.assertIn("CVE-OS-0", out)
+        self.assertIn("to evaluate", out)
+        self.assertIn("updates unknown", out)
+
+    def test_left_out_of_start_here_when_a_program_has_a_lead(self):
+        out = start_here(*self._case("80/tcp open http nginx 1.14.0", self.WIN),
+                         color=False)
+        self.assertIn("CVE-APP-0", out)
+        self.assertNotIn("CVE-OS", out)
+
+    def test_port_lists_only_a_few_and_says_why(self):
+        out = render(*self._case(self.WIN), color=False)
+        self.assertEqual(out.count("CVE-OS"), 3)
+        self.assertIn("3 more to evaluate", out)
+        self.assertIn("which updates are installed", out)
+        self.assertNotIn("exploitable", out)
+
+
 class TestColorPlumbing(unittest.TestCase):
     def test_override_always_and_never(self):
         self.assertTrue(use_color(None, "always"))
@@ -137,6 +182,7 @@ class TestRender(unittest.TestCase):
             version = "3.0.20"
             known = True
             same_as = None
+            is_os = False
         return {self.KEY: I}
 
     def _ident(self, port, product, known, version=""):
@@ -150,6 +196,7 @@ class TestRender(unittest.TestCase):
             version = ""
             known = False
             same_as = None
+            is_os = False
         I.service.port = port
         I.product = product
         I.version = version

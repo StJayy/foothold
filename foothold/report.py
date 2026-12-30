@@ -44,6 +44,7 @@ _COLOR = {
 # yellow flaws listed per port before the rest become a count: past the first
 # few they are weak leads, and a service with no version can have dozens
 _TOP = 5
+_TOP_OS = 3     # fewer for an operating system, where nothing is confirmed
 _START = 3      # how many ports the "start here" summary names
 _NOT_CHECKED = "36"              # cyan: a service we didn't recognise, not a verdict
 _NO_VERSION = "35"               # magenta: recognised, but the banner gave no version
@@ -129,7 +130,8 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool,
     """The short answer: the best flaw of the few most promising ports.
 
     One line per port, so it reads as different doors to try rather than
-    several flaws behind the same one. ``missing`` names the feeds that aren't
+    several flaws behind the same one. An operating system is named only when
+    its host has nothing better, and after every program. ``missing`` names the feeds that aren't
     downloaded: without them "no public exploit" would be a guess.
     """
     best = []
@@ -140,7 +142,11 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool,
         top = min(leads, key=_best_first, default=None)
         if top is not None and verdict(top) is not Verdict.NO_FOOTHOLD:
             best.append((key, top))
-    best.sort(key=lambda pair: (_best_first(pair[1]), pair[0]))
+    programs = {key[0] for key, _ in best if not idents_by_key[key].is_os}
+    best = [(key, rf) for key, rf in best
+            if not idents_by_key[key].is_os or key[0] not in programs]
+    best.sort(key=lambda pair: (idents_by_key[pair[0]].is_os,
+                                _best_first(pair[1]), pair[0]))
 
     lines = [_paint("start here", "1", color)]
     if missing:
@@ -173,7 +179,9 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool,
         tail = _paint(v.value, _COLOR[v], color)
         if _blind(idents_by_key[key]) and rf.finding.applicability is Applicability.UNKNOWN:
             # a high score on a version we couldn't read isn't authoritative
-            tail += "  " + _paint("! no version, confirm by hand", _NO_VERSION, color)
+            what = ("updates unknown" if idents_by_key[key].is_os
+                    else "no version")
+            tail += "  " + _paint(f"! {what}, confirm by hand", _NO_VERSION, color)
         lines.append(f"  {n}. {cells}  {tail}")
     return "\n".join(lines)
 
@@ -221,10 +229,13 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
                 rf.finding.applicability is Applicability.UNKNOWN
                 and verdict(rf) is not Verdict.NO_FOOTHOLD for rf in rfs):
             mark = _paint("!", _NO_VERSION, color)
-            lines.append(f"  {mark} " + _paint(
-                "no version on the banner: not screened, just the product's "
-                "worst known flaws - confirm the version by hand",
-                _NO_VERSION, color))
+            what = ("the banner doesn't say which updates are installed: these "
+                    "are leads, not matches - check the updates by hand"
+                    if ident.is_os else
+                    "no version on the banner: not screened, just the "
+                    "product's worst known flaws - confirm the version by hand")
+            lines.append(f"  {mark} " + _paint(what, _NO_VERSION, color))
+        top = _TOP_OS if ident.is_os else _TOP
         shown = hidden = yellow = 0
         for rf in rfs:
             v = verdict(rf)
@@ -234,7 +245,7 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
             shown += 1
             if v is Verdict.EVALUATE:
                 yellow += 1
-                if yellow > _TOP and not show_all:
+                if yellow > top and not show_all:
                     continue
             dot = _paint("*", _COLOR[v], color)
             label = _paint(v.value, _COLOR[v], color)
@@ -243,10 +254,10 @@ def render(ranked_by_key: dict, idents_by_key: dict, color: bool,
                          f"[{label}]  score {rf.score:.1f}")
             why = "; ".join(rf.reasons) or "no exploit evidence"
             lines.append("      " + _paint(why, "2", color))
-        if yellow > _TOP and not show_all:
+        if yellow > top and not show_all:
             dot = _paint("*", _COLOR[Verdict.EVALUATE], color)
             lines.append(_paint(
-                f"  {dot} {yellow - _TOP} more to evaluate (--all lists them)",
+                f"  {dot} {yellow - top} more to evaluate (--all lists them)",
                 "2", color))
         if hidden:
             dot = _paint("*", _COLOR[Verdict.NO_FOOTHOLD], color)
