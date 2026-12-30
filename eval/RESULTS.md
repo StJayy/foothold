@@ -25,8 +25,18 @@ We measure that position in two lists built from the same nmap scan:
 A program that answers on two ports (Samba on 139 and 445) is counted once in
 both lists.
 
+Only programs are counted, in both lists. foothold also gives leads on Windows,
+but its banner can't confirm any of them, and they are listed after every
+program. Counting them on Netmon would add over 4,000 flaws and take the plain
+list from #8 of 39 to #2557 of 4117, with foothold still first: a bigger gap
+that would say nothing about the ranking.
+
+The scans: Lame and Netmon are scans of the Hack The Box machines, kept to the
+lines foothold reads. The three Vulhub ones are short sample scans with the
+version each lab runs, not captures.
+
 Reproduce with `python -m eval.benchmark` (needs the feeds downloaded and NVD
-reachable or cached). Numbers below are from the run on 2026-12-29; NVD and
+reachable or cached). Numbers below are from the run on 2026-12-30; NVD and
 EPSS change daily, so a later run can differ by a few places.
 
 ## Result
@@ -76,11 +86,15 @@ English.
    Red Hat patch a flaw without changing the version number, so a patched
    server can still be listed.
 
-4. **A vague version stays unconfirmed.** On "3.X" or no version at all,
+4. **The Windows rule was written while looking at Netmon.** Windows leads first
+   pushed the real way in down to #32; since they can't be confirmed, they now
+   come after the programs.
+
+5. **A vague version stays unconfirmed.** On "3.X" or no version at all,
    nothing is ruled out: flaws read *version not confirmed* and lose ten
    points.
 
-5. **Coverage follows NVD.** A flaw NVD files under another product is missed
+6. **Coverage follows NVD.** A flaw NVD files under another product is missed
    unless we know about it. One such case is handled: distcc's CVE-2004-2687,
    which NVD files under Samba.
 

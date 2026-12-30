@@ -87,18 +87,16 @@ def foothold_rank(all_ranked: list[RankedFinding], entry: str
 
 
 def run_box(box: Box, source, store: FeedStore) -> dict:
-    idents = identify_all(parse_file(box.scan))
+    # programs only, in both lists: an operating system's banner can't confirm
+    # a flaw, and Windows' thousands would only make the plain list look worse
+    idents = [i for i in identify_all(parse_file(box.scan)) if not i.is_os]
     plain = baseline(idents, source)                 # {port: [Cve] by CVSS}
     screened = screen(idents, plain)                 # {port: [Finding]}
     ranked = rank(screened, store)                   # {port: [RankedFinding]}
 
     all_cves = [c for cves in plain.values() for c in cves]
-    # as in the report, an operating system comes after every program: its
-    # banner can't confirm a single flaw
-    is_os = {i.service.key: i.is_os for i in idents}
-    pairs = sorted(((is_os[key], rf) for key, rfs in ranked.items()
-                    for rf in rfs), key=lambda p: (p[0], _sort_key(p[1])))
-    all_ranked = [rf for _, rf in pairs]
+    all_ranked = sorted(
+        (rf for rfs in ranked.values() for rf in rfs), key=_sort_key)
 
     n_before = len(all_cves)
     n_after = len(all_ranked)

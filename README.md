@@ -60,9 +60,12 @@ around a misconfiguration or a web bug instead.
 It **finds**, when the service is recognised and the version is in range:
 
 - a daemon with a reliable public exploit — OpenSSH, Samba, Apache httpd/Tomcat,
-  vsftpd, PRTG, Microsoft SQL Server, and so on;
-- an operating system behind SMB with an OS-level flaw — Windows, so EternalBlue
-  (MS17-010) and its kin surface.
+  nginx, vsftpd, PRTG, Microsoft SQL Server, and so on.
+
+It also gives **leads on Windows itself**, when nmap names the edition behind
+SMB. They are leads, not matches: the name doesn't say which updates are
+installed, so they are never green and *start here* names one only when that
+host has nothing better.
 
 It does **not** find — by design, because none of these is a service version:
 
@@ -72,12 +75,14 @@ It does **not** find — by design, because none of these is a service version:
   logic bugs that are the real way into most easy boxes;
 - **bundled-library flaws** — e.g. Log4Shell, which lives in a library inside a
   Java app, not in the service the banner names;
-- anything behind a login, and any step *after* the foothold (a local privilege
-  escalation is flagged and set aside, not ranked as a way in).
+- **the password** — a flaw that needs a login is listed in yellow and says so,
+  but getting the login is up to you;
+- **any step after the foothold** — a local privilege escalation is flagged and
+  set aside, not ranked as a way in.
 
 So a quiet, all-yellow result is itself an answer: *there's no service-version
-foothold here — pivot to the web app, the credentials, or the configuration.* It
-never invents a green that isn't there.
+foothold here — pivot to the web app, the credentials, or the configuration.*
+Green is kept for flaws whose version was confirmed.
 
 ## How it works
 
@@ -98,12 +103,11 @@ download, and to the target you name if you ask for a scan with `--scan`.
 
 ### What it recognises
 
-Eight programs so far — vsftpd, OpenSSH, Samba, Apache httpd, Apache Tomcat,
-PRTG Network Monitor, distcc and Microsoft SQL Server — plus Windows itself
-behind SMB, mapped as an operating system so OS-level flaws like EternalBlue
-(MS17-010) surface. Any other open port is still listed, marked `? not checked`,
-so a silent port is never mistaken for a safe one. Adding a program is one line
-in `foothold/identify.py`.
+Nine programs so far — vsftpd, OpenSSH, Samba, Apache httpd, Apache Tomcat,
+nginx, PRTG Network Monitor, distcc and Microsoft SQL Server — plus Windows
+itself behind SMB, for leads only. Any other open port is still listed, marked
+`? not checked`, so a silent port is never mistaken for a safe one. Adding a
+program is one line in `foothold/identify.py`.
 
 ## The score: why a CVSS 6.0 can beat a CVSS 10.0
 
@@ -118,7 +122,8 @@ A foothold is a flaw you can actually turn into access. Four things make one:
 - **seen exploited in the wild** — CISA KEV, more so if ransomware crews use it;
 - **likely to be exploited at all** — EPSS, the probability of exploitation.
 
-Each flaw is scored by summing those signals. The weights:
+Each flaw is scored by summing those signals. The three −30 rows don't add up:
+a flaw loses 30 points once. The weights:
 
 | Signal | Points | Why |
 |---|---:|---|
@@ -133,6 +138,8 @@ Each flaw is scored by summing those signals. The weights:
 | EPSS probability *p* | **+20 × *p*** | a smooth nudge: a 90%-likely flaw gets +18, a 2% one gets +0.4 |
 | version or operating system could not be confirmed (UNKNOWN) | **−10** | pushed down, never dropped — a maybe isn't a no |
 | needs local access (a privilege escalation, attack vector LOCAL) | **−30**, and kept out of *start here* | you must already be on the box: a step after the foothold, not a way in |
+| only takes the service down (no impact on confidentiality or integrity) | **−30**, and kept out of *start here* | an outage is a real problem, but it lets nobody in |
+| needs someone on the target to open something (user interaction) | **−30**, and kept out of *start here* | nothing you can try against an open port |
 | CVSS base score *s* | **+0.5 × *s*** | a *faint* tie-breaker only: enough to break a tie between otherwise-equal flaws, never enough to float a severe-but-useless flaw to the top |
 
 Worked example, both real flaws on Metasploitable's Samba 3.0.20:
@@ -163,7 +170,11 @@ data would be the next step, not a claim this already is one.
 ## Does it actually beat the plain list?
 
 Yes, on the five targets measured. Full method and caveats are in
-[`eval/RESULTS.md`](eval/RESULTS.md); the headline (run 2026-12-29):
+[`eval/RESULTS.md`](eval/RESULTS.md); the headline (run 2026-12-30):
+
+Two scans are of Hack The Box machines; the three Vulhub ones are short sample
+scans with the version each lab runs. Only programs are counted, in both lists:
+Windows' thousands of flaws would make the plain list look worse than it is.
 
 | Target | Entry path | Plain CVSS list | Foothold | Flaws cut |
 |---|---|---|---|---|
@@ -184,6 +195,8 @@ above the one the lab was built for.
   Check the package's changelog before believing it.
 - **Configuration.** A firewall, a disabled module or a hardened setting can
   close a flaw that the version says is open.
+- **Windows updates.** The banner names the edition, not the patches, so every
+  Windows flaw stays unconfirmed. Check the installed updates by hand.
 
 ---
 
@@ -266,12 +279,13 @@ traffic light:
   version, so nothing could be screened. The scores are leads on the product's
   worst known flaws, not confirmed matches — confirm the version by hand.
 
-A local privilege escalation is never treated as a foothold: it's set aside and
-kept out of *start here*, since it's a step after you're in, not a way in.
+A flaw that can't let you in is never green and never in *start here*, whatever
+exploit exists for it: a local privilege escalation, one that only takes the
+service down, or one that waits for someone to open something.
 
-Each port lists every green flaw and the best five yellow ones; `--all` lists
-the rest. Colour is on only when writing to a real terminal, so piping stays
-clean. Override it:
+Each port lists every green flaw and the best five yellow ones, or three for
+Windows; `--all` lists the rest. Colour is on only when writing to a real
+terminal, so piping stays clean. Override it:
 
 ```bash
 python -m foothold scan.nmap --color always   # force colour (e.g. into less -R)
