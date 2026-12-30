@@ -36,6 +36,8 @@ class Cve:
     description: str
     ranges: list[VersionRange] = field(default_factory=list)  # affected versions
     attack_vector: str = ""   # NETWORK/ADJACENT_NETWORK/LOCAL/PHYSICAL, "" if none
+    outage_only: bool = False   # takes the service down, exposes nothing
+    needs_user: bool = False    # someone on the target has to open something
 
 
 # (vendor, product, version, part) -> list of CVEs. version may be ""; part is
@@ -75,6 +77,7 @@ def _parse_nvd(payload: dict, vendor: str, product: str) -> list[Cve]:
                 desc = d.get("value", "")
                 break
         score, severity, attack_vector = None, "", ""
+        outage_only = needs_user = False
         metrics = cve.get("metrics", {})
         for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
             if metrics.get(key):
@@ -83,10 +86,16 @@ def _parse_nvd(payload: dict, vendor: str, product: str) -> list[Cve]:
                 severity = data.get("baseSeverity") or metrics[key][0].get("baseSeverity", "")
                 # v3.x calls it attackVector; v2 calls it accessVector
                 attack_vector = data.get("attackVector") or data.get("accessVector") or ""
+                outage_only = (data.get("confidentialityImpact") == "NONE"
+                               and data.get("integrityImpact") == "NONE"
+                               and data.get("availabilityImpact", "NONE") != "NONE")
+                needs_user = (data.get("userInteraction") == "REQUIRED"
+                              or bool(metrics[key][0].get("userInteractionRequired")))
                 break
         ranges = parse_ranges(cve.get("configurations", []), vendor, product)
         out.append(Cve(id=cid, score=score, severity=severity,
-                       description=desc, ranges=ranges, attack_vector=attack_vector))
+                       description=desc, ranges=ranges, attack_vector=attack_vector,
+                       outage_only=outage_only, needs_user=needs_user))
     return out
 
 

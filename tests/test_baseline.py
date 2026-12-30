@@ -86,6 +86,28 @@ class TestParseNvd(unittest.TestCase):
         cve = _parse_nvd(payload, "apache", "http_server")[0]
         self.assertEqual(cve.attack_vector, "LOCAL")
 
+    def _parse(self, metrics):
+        payload = {"vulnerabilities": [{"cve": {
+            "id": "CVE-X", "metrics": metrics, "configurations": []}}]}
+        return _parse_nvd(payload, "f5", "nginx")[0]
+
+    def test_reads_outage_only(self):
+        def cvss(c, i, a):
+            return {"cvssMetricV31": [{"cvssData": {
+                "baseScore": 7.5, "confidentialityImpact": c,
+                "integrityImpact": i, "availabilityImpact": a}}]}
+        self.assertTrue(self._parse(cvss("NONE", "NONE", "HIGH")).outage_only)
+        self.assertFalse(self._parse(cvss("HIGH", "NONE", "HIGH")).outage_only)
+        self.assertFalse(self._parse({}).outage_only)
+
+    def test_reads_user_interaction_in_v3_and_v2(self):
+        v3 = {"cvssMetricV31": [{"cvssData": {"userInteraction": "REQUIRED"}}]}
+        v2 = {"cvssMetricV2": [{"cvssData": {},
+                                "userInteractionRequired": True}]}
+        self.assertTrue(self._parse(v3).needs_user)
+        self.assertTrue(self._parse(v2).needs_user)
+        self.assertFalse(self._parse({}).needs_user)
+
 
 class TestBaseline(unittest.TestCase):
     def setUp(self):

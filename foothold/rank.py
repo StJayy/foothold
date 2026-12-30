@@ -55,6 +55,22 @@ def is_local(cve) -> bool:
     return (getattr(cve, "attack_vector", "") or "").upper() in {"LOCAL", "PHYSICAL"}
 
 
+def not_a_way_in(cve) -> str:
+    """Why this flaw can't be a way in from the network, "" when it can.
+
+    Read from NVD's CVSS vector. Whatever exploit exists for it, a flaw that
+    needs you already on the box, only takes the service down, or waits for
+    someone on the target to open something is not a door you can try.
+    """
+    if is_local(cve):
+        return "local only (privilege escalation)"
+    if cve.outage_only:
+        return "only takes the service down"
+    if cve.needs_user:
+        return "needs someone on the target to open something"
+    return ""
+
+
 def score_finding(finding: Finding, ev: Evidence) -> tuple[float, list[str]]:
     """Score one flaw as a starting point, with the reasons behind it."""
     score = 0.0
@@ -89,10 +105,10 @@ def score_finding(finding: Finding, ev: Evidence) -> tuple[float, list[str]]:
         if ev.epss >= 0.5:
             reasons.append(f"EPSS {ev.epss:.0%}")
 
-    if is_local(finding.cve):
-        # needs you already on the box: a step after the foothold, not one
+    no_door = not_a_way_in(finding.cve)
+    if no_door:
         score -= 30.0
-        reasons.append("local only (privilege escalation)")
+        reasons.append(no_door)
 
     if finding.applicability is Applicability.UNKNOWN:
         score -= 10.0

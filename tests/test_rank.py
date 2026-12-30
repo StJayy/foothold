@@ -14,7 +14,7 @@ from foothold.baseline import Cve  # noqa: E402
 from foothold.feeds import Evidence, FeedStore, KevEntry, MsfModule  # noqa: E402
 from foothold.match import Applicability  # noqa: E402
 from foothold.screen import Finding  # noqa: E402
-from foothold.rank import rank, score_finding  # noqa: E402
+from foothold.rank import not_a_way_in, rank, score_finding  # noqa: E402
 
 FEED_DIR = os.path.join(os.path.dirname(__file__), "fixtures", "feeds")
 
@@ -72,6 +72,16 @@ class TestScoreFinding(unittest.TestCase):
         s_local, reasons = score_finding(local, ev)
         self.assertLess(s_local, s_remote)
         self.assertTrue(any("local" in r.lower() for r in reasons))
+
+    def test_outage_and_user_flaws_score_below_a_way_in(self):
+        ev = Evidence("CVE", msf_modules=[msf(600, post_auth=False)])
+        way_in = score_finding(finding("CVE-X"), ev)[0]
+        for flag in ("outage_only", "needs_user"):
+            f = finding("CVE-Y")
+            setattr(f.cve, flag, True)
+            score, reasons = score_finding(f, ev)
+            self.assertEqual(score, way_in - 30.0, flag)
+            self.assertIn(not_a_way_in(f.cve), reasons)
 
     def test_no_evidence_scores_near_zero(self):
         score, reasons = score_finding(finding("CVE-X", cvss=0.0), Evidence("CVE-X"))

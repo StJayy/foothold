@@ -38,6 +38,15 @@ class TestVerdict(unittest.TestCase):
         self.assertIsNot(verdict(rf), Verdict.EXPLOITABLE)
         self.assertIs(verdict(rf), Verdict.EVALUATE)  # still has evidence
 
+    def test_outage_and_user_flaws_are_never_green_nor_a_start(self):
+        for flag in ("outage_only", "needs_user"):
+            rf = _rf(msf=[_module(post_auth=False)])
+            setattr(rf.finding.cve, flag, True)
+            self.assertIs(verdict(rf), Verdict.EVALUATE, flag)
+            key = TestRender.KEY
+            out = start_here({key: [rf]}, TestRender()._idents(), color=False)
+            self.assertNotIn(rf.cve.id, out, flag)
+
     def test_local_flaw_without_evidence_folds(self):
         rf = _rf(cvss=7.8)
         rf.finding.cve.attack_vector = "LOCAL"

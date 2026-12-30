@@ -25,7 +25,7 @@ from enum import Enum
 
 from .feeds import FeedStore
 from .match import Applicability, normalize_version
-from .rank import RankedFinding, is_local, rank
+from .rank import RankedFinding, not_a_way_in, rank
 
 
 class Verdict(Enum):
@@ -72,9 +72,9 @@ def verdict(rf: RankedFinding) -> Verdict:
     affected = rf.finding.applicability is Applicability.AFFECTED
     exploits = [m for m in ev.msf_modules if m.type == "exploit"]
 
-    if is_local(rf.finding.cve):
-        # a local flaw needs you already on the box: never a green foothold,
-        # at most a lead to note once you're in
+    if not_a_way_in(rf.finding.cve):
+        # local, outage-only or waiting for a user: never a green foothold, at
+        # most something to know about
         if exploits or ev.exploitdb_ids or ev.kev is not None:
             return Verdict.EVALUATE
         return Verdict.NO_FOOTHOLD
@@ -134,9 +134,9 @@ def start_here(ranked_by_key: dict, idents_by_key: dict, color: bool,
     """
     best = []
     for key, rfs in ranked_by_key.items():
-        # a local privilege escalation isn't a door in, so it can't be the
-        # port's entry even when it's the strongest flaw there
-        leads = [rf for rf in rfs if not is_local(rf.finding.cve)]
+        # a flaw that can't let you in can't be the port's entry, even when
+        # it's the strongest one there
+        leads = [rf for rf in rfs if not not_a_way_in(rf.finding.cve)]
         top = min(leads, key=_best_first, default=None)
         if top is not None and verdict(top) is not Verdict.NO_FOOTHOLD:
             best.append((key, top))
